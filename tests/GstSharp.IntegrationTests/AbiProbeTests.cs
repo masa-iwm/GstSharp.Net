@@ -2529,7 +2529,7 @@ public sealed class AbiProbeTests
 
         // The two GStreamer classes: six 4 byte fields, and one pointer. Both
         // types are registered by their first use, so a specification of each
-        // is built before they are asked for by name.
+        // is built before their sizes are queried.
         using (ParamSpec fraction = ParamSpec.FromNative(
             ParamSpecNatives.Fraction("r", "r", "r", 0, 1, 100, 1, 30, 1, ParamSpecNatives.ReadWrite),
             Transfer.None))
@@ -2546,8 +2546,13 @@ public sealed class AbiProbeTests
             Assert.IsType<Gst.ParamSpecArray>(array);
         }
 
-        AssertInstanceSize("GstParamFraction", 96);
-        AssertInstanceSize("GstParamArray", 80);
+        // These two are resolved through the library's own get_type functions,
+        // never by name: GStreamer 1.28.9 renamed them in gstparamspecs.c from
+        // "GstParamFraction" to "GstParamSpecFraction" and from "GstParamArray"
+        // to "GstParamSpecArray", with the sizes unchanged, so a name lookup
+        // fails on one side of that release or the other.
+        AssertInstanceSize(new GType(GstNative.ParamSpecFractionGetType()), "gst_param_spec_fraction_get_type()", 96);
+        AssertInstanceSize(new GType(GstNative.ParamSpecArrayGetType()), "gst_param_spec_array_get_type()", 80);
     }
 
     /// <summary>
@@ -2849,10 +2854,28 @@ public sealed class AbiProbeTests
         GType type = GType.FromName(typeName);
         Assert.True(type.IsValid, $"{typeName} is not a registered type.");
 
+        AssertInstanceSize(type, typeName, expected);
+    }
+
+    /// <summary>
+    /// Asserts that the library allocates exactly as many bytes for an instance
+    /// of an already resolved type as the header says.
+    /// </summary>
+    /// <param name="type">The type, as the library resolved it.</param>
+    /// <param name="label">How the type was resolved, for the log.</param>
+    /// <param name="expected">The size the header declares.</param>
+    private void AssertInstanceSize(GType type, string label, uint expected)
+    {
+        Assert.True(type.IsValid, $"{label} did not return a registered type.");
+
         GObjectNative.TypeQuery(type.Value, out GTypeQuery query);
 
-        _output.WriteLine(FormattableString.Invariant(
-            $"g_type_query({typeName}): instance_size={query.InstanceSize}, header={expected}"));
+        string line = label == type.Name
+            ? FormattableString.Invariant(
+                $"g_type_query({label}): instance_size={query.InstanceSize}, header={expected}")
+            : FormattableString.Invariant(
+                $"g_type_query({label} = {type.Name}): instance_size={query.InstanceSize}, header={expected}");
+        _output.WriteLine(line);
 
         Assert.Equal(expected, query.InstanceSize);
     }
