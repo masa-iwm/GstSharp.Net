@@ -14,7 +14,7 @@ namespace GstSharp.IntegrationTests;
 /// plugin set to resolve its types even where nothing builds an element out of
 /// it, so most of the CI matrix installs the libraries of the bad plugins
 /// without the plugins themselves — the MinGW job takes
-/// <c>mingw-w64-x86_64-gst-plugins-bad-libs</c>, which carries
+/// <c>mingw-w64-ucrt-x86_64-gst-plugins-bad-libs</c>, which carries
 /// <c>libgstwebrtc-1.0</c> and no <c>webrtcbin</c> — because pulling the plugins
 /// in there as well would add fifty packages to a run that gains nothing from
 /// them. A test that builds an element from one of those plugins therefore

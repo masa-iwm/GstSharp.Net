@@ -1066,7 +1066,7 @@ jobs:
   # Windows, MinGW flavor. MSYS2 is how the maintainer's machine is set up and
   # the only way to get the "lib" prefixed Windows file names under test. The
   # installation is deliberately not announced through an environment variable:
-  # putting mingw64\bin on PATH is exactly what the MSYS2 branch of
+  # putting ucrt64\bin on PATH is exactly what the MSYS2 branch of
   # NativeInstallPlanner has to recognize.
   # --------------------------------------------------------------------------
   windows-mingw:
@@ -1126,9 +1126,12 @@ jobs:
 
       - name: Install MSYS2 with GStreamer
         id: msys2
-        uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2.32.0
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
-          msystem: MINGW64
+          # UCRT64 rather than MINGW64: the mingw64 package repository no
+          # longer carries the good, bad-libs, RTSP server and editing services
+          # packages, while ucrt64 has the whole set. Still the MinGW flavor.
+          msystem: UCRT64
           update: false
           path-type: minimal
           # The -libs half of the bad plugins carries libgstwebrtc-1.0-0.dll and
@@ -1139,12 +1142,12 @@ jobs:
           # server is a package of its own as well, and it carries the
           # libgstrtspserver-1.0-0.dll the GstRtspServer module imports from.
           install: >-
-            mingw-w64-x86_64-gstreamer
-            mingw-w64-x86_64-gst-plugins-base
-            mingw-w64-x86_64-gst-plugins-good
-            mingw-w64-x86_64-gst-plugins-bad-libs
-            mingw-w64-x86_64-gst-rtsp-server
-            mingw-w64-x86_64-gst-editing-services
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-bad-libs
+            mingw-w64-ucrt-x86_64-gst-rtsp-server
+            mingw-w64-ucrt-x86_64-gst-editing-services
 
       # The planner walks PATH, recognizes the msys64 root inside the entry and
       # probes ucrt64\bin, mingw64\bin and clang64\bin below it. Prepending the
@@ -1152,7 +1155,7 @@ jobs:
       - name: Put the MinGW installation on PATH
         shell: pwsh
         run: |
-          $bin = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'mingw64\bin'
+          $bin = Join-Path '${{ steps.msys2.outputs.msys2-location }}' 'ucrt64\bin'
           if (-not (Test-Path (Join-Path $bin 'libgstreamer-1.0-0.dll'))) {
             throw "No MinGW GStreamer below $bin."
           }

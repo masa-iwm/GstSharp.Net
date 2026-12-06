@@ -98,7 +98,7 @@ The packages contain managed code only. Install GStreamer itself:
 | Platform | How |
 | --- | --- |
 | Windows | The [official runtime installer](https://gstreamer.freedesktop.org/download/) of one flavor; `msvc` and `mingw` both work. The development installer is not needed — the binding carries its own interop and never compiles against the headers. |
-| Windows (MSYS2) | `pacman -S mingw-w64-x86_64-gstreamer mingw-w64-x86_64-gst-plugins-base mingw-w64-x86_64-gst-plugins-good` |
+| Windows (MSYS2, UCRT64) | `pacman -S mingw-w64-ucrt-x86_64-gstreamer mingw-w64-ucrt-x86_64-gst-plugins-base mingw-w64-ucrt-x86_64-gst-plugins-good` |
 | Linux (Debian/Ubuntu) | `apt install libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good`, plus `libgstreamer-plugins-bad1.0-0` for `GstWebRTC`, `GstTranscoder` and `GstPlay`, `gstreamer1.0-plugins-bad` for the `transcode` plugin the transcoder drives, and `libges-1.0-0` for `GES` |
 | macOS | `brew install gstreamer` |
 

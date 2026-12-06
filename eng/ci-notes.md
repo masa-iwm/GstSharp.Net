@@ -80,9 +80,12 @@ AppSinkSpans gate.
 
 ### Windows, MinGW flavor — MSYS2
 
-`msys2/setup-msys2@v2` with `mingw-w64-x86_64-gstreamer`,
-`-gst-plugins-base`, `-gst-plugins-good`, `-gst-plugins-bad-libs`,
-`-gst-editing-services` and `-gst-rtsp-server`. It was chosen over the official
+`msys2/setup-msys2@v2` in the UCRT64 environment with
+`mingw-w64-ucrt-x86_64-gstreamer`, `-gst-plugins-base`, `-gst-plugins-good`,
+`-gst-plugins-bad-libs`, `-gst-editing-services` and `-gst-rtsp-server`. UCRT64
+rather than MINGW64 because the `mingw64` package repository no longer carries
+the good, bad-libs, RTSP server and editing services packages; the job still
+tests the MinGW flavor. It was chosen over the official
 MinGW installer because the two Windows jobs then cover different code:
 
 * the MSVC job covers the environment-variable branch and the `gstreamer-1.0-0.dll`
@@ -91,7 +94,7 @@ MinGW installer because the two Windows jobs then cover different code:
   planner, which is how the maintainer's own machine finds GStreamer.
 
 The installation is announced **only through `PATH`**
-(`<msys2-location>\mingw64\bin`, from the action's `msys2-location` output,
+(`<msys2-location>\ucrt64\bin`, from the action's `msys2-location` output,
 available since v2.24.1). Setting `MSYSTEM_PREFIX` or
 `GSTREAMER_1_0_ROOT_MINGW_X86_64` would work as well, and would defeat the
 purpose: the point of the job is that the search-path probe finds an MSYS2 root
