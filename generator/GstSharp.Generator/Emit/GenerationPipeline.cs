@@ -111,6 +111,7 @@ internal static class GenerationPipeline
         HashSet<string> consumedTypeDocReplacements = new(StringComparer.Ordinal);
         HashSet<string> consumedHandWrittenMembers = new(StringComparer.Ordinal);
         HashSet<string> consumedSiblingArguments = new(StringComparer.Ordinal);
+        HashSet<string> consumedNonNegativeOuts = new(StringComparer.Ordinal);
         HashSet<string> lentOpaqueRecords = new(StringComparer.Ordinal);
 
         // The skip entries the planner matched against a type nothing else
@@ -157,6 +158,7 @@ internal static class GenerationPipeline
                     consumedHandOverRefusals,
                     consumedDocStrips,
                     consumedSiblingArguments,
+                    consumedNonNegativeOuts,
                     lentOpaqueRecords,
                     consumedSkips,
                     subclasses,
@@ -405,6 +407,28 @@ internal static class GenerationPipeline
                 "GEN0044",
                 $"The sibling argument '{key}' names no parameter of a slot that is lent a GObject; "
                 + "the entry is stale.");
+        }
+
+        // A non negative out entry is only consumed where it named a signed
+        // integer out of a slot. One that named nothing, or a parameter of
+        // another shape, would read as a guard and guard nothing, so it is an
+        // error rather than a warning.
+        List<string> staleNonNegativeOuts = [];
+        foreach (string key in overlays.VfuncNonNegativeOutKeys)
+        {
+            if (!consumedNonNegativeOuts.Contains(key))
+            {
+                staleNonNegativeOuts.Add(key);
+            }
+        }
+
+        staleNonNegativeOuts.Sort(StringComparer.Ordinal);
+        foreach (string key in staleNonNegativeOuts)
+        {
+            diagnostics.Error(
+                "GEN0066",
+                $"The non negative out '{key}' names no gint or gint64 out parameter of a slot of a "
+                + "subclassable class; the entry is stale.");
         }
 
         // The wrapper of a lent opaque record forgets its pointer when the call
@@ -663,7 +687,8 @@ internal static class GenerationPipeline
             shared.ConsumedDocStrips,
             shared.ConsumedSiblingArguments,
             shared.LentOpaqueRecords,
-            shared.ConsumedSkips);
+            shared.ConsumedSkips,
+            shared.ConsumedNonNegativeOuts);
 
         SurfaceBuilder surfaces = new(
             planner,
@@ -816,6 +841,10 @@ internal static class GenerationPipeline
     /// The keys of the sibling argument entries the run has matched, shared
     /// for the same reason.
     /// </param>
+    /// <param name="ConsumedNonNegativeOuts">
+    /// The keys of the non negative out entries the run has matched, shared
+    /// for the same reason.
+    /// </param>
     /// <param name="LentOpaqueRecords">
     /// The gir names of the opaque records the run has seen a slot lent, shared
     /// for the same reason.
@@ -852,6 +881,7 @@ internal static class GenerationPipeline
         HashSet<string> ConsumedHandOverRefusals,
         HashSet<string> ConsumedDocStrips,
         HashSet<string> ConsumedSiblingArguments,
+        HashSet<string> ConsumedNonNegativeOuts,
         HashSet<string> LentOpaqueRecords,
         HashSet<string> ConsumedSkips,
         SubclassModel Subclasses,

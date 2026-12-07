@@ -82,6 +82,94 @@ public sealed unsafe class SubclassCodecTests
     }
 
     /// <summary>
+    /// A managed parser that answers a negative skip size is refused by the
+    /// trampoline: the exception is reported through the trap, the skip size
+    /// stays at the zero the base class preset and the slot answers
+    /// <see cref="FlowReturn.Error"/> whatever the override answered, so the
+    /// stream fails with an error rather than spinning (before 1.28.9) or
+    /// asserting (from 1.28.9 on).
+    /// </summary>
+    /// <param name="answer">The flow return the override answers beside the negative skip size.</param>
+    [Theory]
+    [InlineData(FlowReturn.Ok)]
+    [InlineData(FlowReturn.Error)]
+    public void ANegativeSkipSizeIsRefusedAndFailsTheStream(FlowReturn answer)
+    {
+        const string Refusal = "OnHandleFrame answered a negative skipsize, which handle_frame does not allow.";
+
+        using Pipeline pipeline = Pipeline.New("negative-skip-parser");
+        using ProbeNegativeSkipParse parser = new() { Answer = answer };
+        using ProbeAnySink sink = new();
+        Element source = ElementFactory.Make("audiotestsrc", "negative-skip-source")
+            ?? throw new InvalidOperationException("audiotestsrc is part of the base plugins.");
+
+        source.SetProperty("num-buffers", 40);
+        Assert.True(pipeline.AddMany(source, parser, sink));
+        Assert.True(source.Link(parser));
+        Assert.True(parser.Link(sink));
+
+        List<Exception> reported = [];
+        void OnReported(Exception exception)
+        {
+            lock (reported)
+            {
+                reported.Add(exception);
+            }
+        }
+
+        ExceptionTrap.UnhandledException += OnReported;
+        try
+        {
+            Bus bus = pipeline.GetBus();
+            Assert.NotEqual(StateChangeReturn.Failure, pipeline.SetState(State.Playing));
+
+            // Error only: the order in which the source posts the error and
+            // sends EOS is not part of the contract. Were the guard lost, the
+            // Error row would fail by assertion (no refusal reported), while
+            // the Ok row would re-enter the slot for ever on 1.28.8 and
+            // earlier (and abort on 1.28.9), which the CI's blame-hang timeout
+            // turns into a red run rather than this wait.
+            using (Message? message = BusPump.WaitFor(bus, MessageType.Error, BusTimeout))
+            {
+                Assert.NotNull(message);
+            }
+
+            // The drain the EOS after the flow error triggers calls the slot
+            // again on the streaming thread; NULL joins it before anything is
+            // read below.
+            _ = pipeline.SetState(State.Null);
+        }
+        finally
+        {
+            _ = pipeline.SetState(State.Null);
+            ExceptionTrap.UnhandledException -= OnReported;
+        }
+
+        int calls = parser.Calls;
+        int refusals;
+        lock (reported)
+        {
+            // The trap is process wide, so only the refusals of this parser
+            // are counted.
+            refusals = reported.Count(static exception =>
+                exception is InvalidOperationException
+                && string.Equals(exception.Message, Refusal, StringComparison.Ordinal));
+        }
+
+        _output.WriteLine(
+            FormattableString.Invariant($"negative skip ({answer}): calls={calls}, refusals={refusals}, ")
+            + FormattableString.Invariant($"rendered={sink.Rendered}"));
+
+        // Bounded: the base class left its loop on the flow error instead of
+        // calling the slot again for ever.
+        Assert.InRange(calls, 1, 8);
+
+        // Every call was refused exactly once.
+        Assert.Equal(calls, refusals);
+        Assert.Equal(0, sink.Rendered);
+    }
+
+    /// <summary>
     /// A managed audio encoder is given a valid audio info to negotiate with,
     /// answers one buffer per block of samples, and is asked for a drain with
     /// no buffer when the stream ends.

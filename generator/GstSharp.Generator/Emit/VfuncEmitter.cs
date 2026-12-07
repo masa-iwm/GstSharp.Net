@@ -1693,6 +1693,27 @@ internal sealed class VfuncEmitter
             }
         }
 
+        foreach (VfuncArgument argument in produced)
+        {
+            if (!argument.NonNegative)
+            {
+                continue;
+            }
+
+            // The caller of the slot takes no negative value here - it loops for ever
+            // on one or asserts - so an override that answered one is reported rather
+            // than written out: the trap answers the failure value of the slot and
+            // the storage keeps what the caller preset.
+            writer.WriteLine("if (" + argument.Argument.Name + "Value < 0)");
+            writer.OpenBlock();
+            writer.WriteLine("throw new InvalidOperationException(");
+            writer.WriteLine(
+                "    \"On" + plan.Name + " answered a negative " + DocName(argument.Argument.Name)
+                + ", which " + plan.Method.Name + " does not allow.\");");
+            writer.CloseBlock();
+            writer.WriteLine();
+        }
+
         bool handles = false;
         foreach (VfuncArgument argument in produced)
         {

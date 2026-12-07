@@ -673,6 +673,14 @@ internal sealed class PlatformSupport
 /// would otherwise be left with no owner. The entry states that the refusal
 /// return means the reference was not taken, which is a reading of the C that
 /// only the C can settle.</description></item>
+/// <item><description><c>vfuncNonNegativeOuts</c>: a parameter of a slot, keyed
+/// like <c>vfuncSpans</c>, that is a gint or gint64 out whose caller takes no
+/// negative value, mapped onto the citation of the C lines that say so. The
+/// trampoline throws before it stores a negative answer, so the exception trap
+/// reports it, the storage keeps what the caller preset and the slot answers
+/// its failure value. An entry that cites nothing is refused while the overlays
+/// load; one that names no gint or gint64 out of a slot is GEN0066, an
+/// error.</description></item>
 /// <item><description><c>docStrip</c>: <c>c:identifier</c> of a callable mapped
 /// onto the substrings taken out of its gir documentation before it is split
 /// into paragraphs. It is the one overlay that removes upstream text rather
@@ -725,6 +733,7 @@ internal sealed class Overlays
     private readonly HashSet<string> _vfuncSpans;
     private readonly HashSet<string> _vfuncFloatingReturns;
     private readonly HashSet<string> _vfuncSiblingArguments;
+    private readonly Dictionary<string, string> _vfuncNonNegativeOuts;
     private readonly HashSet<string> _lentOpaqueRecords;
     private readonly Dictionary<string, string> _vfuncFailureValues;
     private readonly Dictionary<string, string> _instanceKeyedCallbacks;
@@ -757,6 +766,7 @@ internal sealed class Overlays
         HashSet<string> vfuncSpans,
         HashSet<string> vfuncFloatingReturns,
         HashSet<string> vfuncSiblingArguments,
+        Dictionary<string, string> vfuncNonNegativeOuts,
         HashSet<string> lentOpaqueRecords,
         Dictionary<string, string> vfuncFailureValues,
         Dictionary<string, string> instanceKeyedCallbacks,
@@ -788,6 +798,7 @@ internal sealed class Overlays
         _vfuncSpans = vfuncSpans;
         _vfuncFloatingReturns = vfuncFloatingReturns;
         _vfuncSiblingArguments = vfuncSiblingArguments;
+        _vfuncNonNegativeOuts = vfuncNonNegativeOuts;
         _lentOpaqueRecords = lentOpaqueRecords;
         _vfuncFailureValues = vfuncFailureValues;
         _instanceKeyedCallbacks = instanceKeyedCallbacks;
@@ -822,6 +833,7 @@ internal sealed class Overlays
         new HashSet<string>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
+        new Dictionary<string, string>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
@@ -922,6 +934,12 @@ internal sealed class Overlays
     /// own instance has.
     /// </summary>
     internal IReadOnlyCollection<string> VfuncSiblingArgumentKeys => _vfuncSiblingArguments;
+
+    /// <summary>
+    /// Gets every <c>vfuncNonNegativeOuts</c> key, so that the run can report
+    /// the ones no gint or gint64 out of a slot consumed.
+    /// </summary>
+    internal IReadOnlyCollection<string> VfuncNonNegativeOutKeys => _vfuncNonNegativeOuts.Keys;
 
     /// <summary>Gets the opaque records that a virtual method is lent one of.</summary>
     internal IReadOnlyCollection<string> LentOpaqueRecordKeys => _lentOpaqueRecords;
@@ -1081,6 +1099,22 @@ internal sealed class Overlays
         foreach (string key in fixups.VfuncSiblingArguments ?? [])
         {
             vfuncSiblingArguments.Add(key);
+        }
+
+        Dictionary<string, string> vfuncNonNegativeOuts = new(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, string> entry in fixups.VfuncNonNegativeOuts ?? [])
+        {
+            // The citation is what the guard rests on: the trampoline refuses
+            // an answer the gir allows, and only the C lines that refuse it
+            // can say that it has to.
+            if (string.IsNullOrWhiteSpace(entry.Value))
+            {
+                throw new InvalidDataException(
+                    $"The non negative out entry '{entry.Key}' cites nothing; "
+                    + "an entry has to name the C lines that refuse a negative value.");
+            }
+
+            vfuncNonNegativeOuts[entry.Key] = entry.Value;
         }
 
         HashSet<string> lentOpaqueRecords = new(StringComparer.Ordinal);
@@ -1284,6 +1318,7 @@ internal sealed class Overlays
             vfuncSpans,
             vfuncFloatingReturns,
             vfuncSiblingArguments,
+            vfuncNonNegativeOuts,
             lentOpaqueRecords,
             vfuncFailureValues,
             instanceKeyedCallbacks,
@@ -1478,6 +1513,14 @@ internal sealed class Overlays
     /// </remarks>
     internal bool IsSiblingArgument(string key) => _vfuncSiblingArguments.Contains(key);
 
+    /// <summary>
+    /// Gets whether a parameter of a slot is an integer out whose caller takes
+    /// no negative value.
+    /// </summary>
+    /// <param name="key">The parameter, as <c>GstBase.BaseParse::handle_frame#skipsize</c>.</param>
+    /// <returns><see langword="true"/> when the parameter is listed.</returns>
+    internal bool IsNonNegativeOut(string key) => _vfuncNonNegativeOuts.ContainsKey(key);
+
     /// <summary>Tests whether an opaque record is one a virtual method is lent.</summary>
     /// <param name="qualifiedName">The record, as <c>GstVideo.VideoFrame</c>.</param>
     /// <returns><see langword="true"/> when the record is listed.</returns>
@@ -1670,6 +1713,8 @@ internal sealed class Overlays
         public List<string>? VfuncFloatingReturns { get; set; }
 
         public List<string>? VfuncSiblingArguments { get; set; }
+
+        public Dictionary<string, string>? VfuncNonNegativeOuts { get; set; }
 
         public List<string>? LentOpaqueRecords { get; set; }
 

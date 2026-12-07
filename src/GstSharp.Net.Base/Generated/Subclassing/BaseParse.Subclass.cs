@@ -327,7 +327,13 @@ public unsafe partial class BaseParse
     /// </summary>
     /// <remarks>
     /// <para>This slot has no implementation below it - the base class calls it unguarded for every
-    /// frame - so a managed parser has to declare it, which DefineSubclass checks for.</para>
+    /// frame - so a managed parser has to declare it, which DefineSubclass checks for. A
+    /// negative skipsize is refused: before GStreamer 1.28.9 the base class calls the slot
+    /// again for ever when one comes with FlowReturn.Ok (or NotLinked when pushed) and no
+    /// finished frame, and from 1.28.9 on it asserts on one whatever the answer
+    /// (gstbaseparse.c:2337 at 1.28.9), so the binding reports an InvalidOperationException
+    /// through the exception trap, leaves the skip size at zero and answers FlowReturn.Error in
+    /// place of what the override answered.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -525,7 +531,13 @@ public unsafe partial class BaseParse
     /// <summary>Runs the implementation of <c>handle_frame</c> below the managed override.</summary>
     /// <remarks>
     /// <para>This slot has no implementation below it - the base class calls it unguarded for every
-    /// frame - so a managed parser has to declare it, which DefineSubclass checks for.</para>
+    /// frame - so a managed parser has to declare it, which DefineSubclass checks for. A
+    /// negative skipsize is refused: before GStreamer 1.28.9 the base class calls the slot
+    /// again for ever when one comes with FlowReturn.Ok (or NotLinked when pushed) and no
+    /// finished frame, and from 1.28.9 on it asserts on one whatever the answer
+    /// (gstbaseparse.c:2337 at 1.28.9), so the binding reports an InvalidOperationException
+    /// through the exception trap, leaves the skip size at zero and answers FlowReturn.Error in
+    /// place of what the override answered.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -956,6 +968,12 @@ public unsafe partial class BaseParse
             try
             {
                 Gst.FlowReturn result = managed.OnHandleFrame(frameValue!, out skipsizeValue);
+                if (skipsizeValue < 0)
+                {
+                    throw new InvalidOperationException(
+                        "OnHandleFrame answered a negative skipsize, which handle_frame does not allow.");
+                }
+
                 *skipsize = skipsizeValue;
                 return (int)(result);
             }

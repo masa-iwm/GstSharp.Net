@@ -1932,6 +1932,23 @@ six declares a slot: what an effect overrides belongs to `GES.TrackElement`, to
   and `AudioSrc.OnRead` the whole range of its unsigned answer, both of which
   the thread of the ring buffer reads as the error it is, while a zero would
   make it ask for the same block again.
+* **A parser's skip size is never negative.** `BaseParse.OnHandleFrame`
+  answers how many bytes to skip through `skipsize`: zero for "nothing to
+  skip", which together with no finished frame asks for more data, and a
+  positive count to drop that many bytes and resynchronise. A negative value
+  has no meaning: before GStreamer 1.28.9 one that comes with `FlowReturn.Ok`
+  (or `NotLinked` when pushed) and no finished frame makes the base class call
+  the slot again for ever, and from 1.28.9 on the base class asserts on one
+  whatever the override answered (`gstbaseparse.c:2337` at 1.28.9), which
+  takes the process down on a build with assertions enabled. The binding
+  refuses it on every version: the trampoline reports an
+  `InvalidOperationException` through the exception trap, leaves the skip size
+  at the zero the base class preset and answers `FlowReturn.Error` in place of
+  whatever the override answered, so the stream fails with an error on the
+  bus. Finishing a frame and skipping in the same call is a separate mistake
+  the binding does not catch: the base class asserts on it on every version
+  (`gstbaseparse.c:2335` at 1.28), so answer a skip size of zero whenever
+  `FinishFrame` consumed input.
 * **Three shapes that crashed the editing services are refused before the
   call.** A `null` asset id for a `GESEffect` or a `GESEffectClip` type throws
   `ArgumentException` out of `GES.Asset.Request`, `GES.Asset.RequestAsync` and

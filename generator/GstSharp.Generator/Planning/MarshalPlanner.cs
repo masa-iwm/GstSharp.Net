@@ -523,6 +523,9 @@ internal sealed class MarshalPlanner
     /// <summary>The sibling argument keys this run has matched, shared for the same reason.</summary>
     private readonly HashSet<string> _consumedSiblingArguments;
 
+    /// <summary>The non negative out keys this run has matched, shared for the same reason.</summary>
+    private readonly HashSet<string> _consumedNonNegativeOuts;
+
     /// <summary>
     /// The gir names of the opaque records this run has seen a slot lent, shared
     /// across the modules of a run: the lenders of a record of the core module
@@ -610,6 +613,10 @@ internal sealed class MarshalPlanner
     /// The set the skip entries this planner matched are recorded in, shared
     /// for the same reason.
     /// </param>
+    /// <param name="consumedNonNegativeOuts">
+    /// The set the non negative out entries that matched a gint or gint64 out
+    /// of a slot are recorded in, shared for the same reason.
+    /// </param>
     internal MarshalPlanner(
         Repository repository,
         Classifier classifier,
@@ -628,7 +635,8 @@ internal sealed class MarshalPlanner
         HashSet<string>? consumedDocStrips = null,
         HashSet<string>? consumedSiblingArguments = null,
         HashSet<string>? lentOpaqueRecords = null,
-        HashSet<string>? consumedSkips = null)
+        HashSet<string>? consumedSkips = null,
+        HashSet<string>? consumedNonNegativeOuts = null)
     {
         _repository = repository;
         _classifier = classifier;
@@ -654,6 +662,8 @@ internal sealed class MarshalPlanner
             consumedSiblingArguments ?? new HashSet<string>(StringComparer.Ordinal);
         _lentOpaqueRecords = lentOpaqueRecords ?? new HashSet<string>(StringComparer.Ordinal);
         _consumedSkips = consumedSkips ?? new HashSet<string>(StringComparer.Ordinal);
+        _consumedNonNegativeOuts =
+            consumedNonNegativeOuts ?? new HashSet<string>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -5955,10 +5965,35 @@ internal sealed class MarshalPlanner
         {
             _ = _consumedSiblingArguments.Add(overlayKey + "#" + parameter.Name);
         }
+
+        // The same rule for a non negative out: only a gint or gint64 the slot
+        // writes out consumes the entry, and any other shape leaves the key to
+        // the stale report, because a guard on it would guard nothing.
+        string barePublicType = argument.PublicType.EndsWith('?')
+            ? argument.PublicType[..^1]
+            : argument.PublicType;
+        bool nonNegative = _overlays.IsNonNegativeOut(overlayKey + "#" + parameter.Name)
+            && direction == ArgumentDirection.Out
+            && argument.Kind == ArgumentKind.Value
+            && barePublicType is ("int" or "long");
+
+        if (nonNegative)
+        {
+            _ = _consumedNonNegativeOuts.Add(overlayKey + "#" + parameter.Name);
+        }
+
         if (direction != ArgumentDirection.In)
         {
             return PlanProducedArgument(
-                argument, mapped, direction, transfer, identity, parameter.IsOptional, planned, ref reason);
+                argument,
+                mapped,
+                direction,
+                transfer,
+                identity,
+                nonNegative,
+                parameter.IsOptional,
+                planned,
+                ref reason);
         }
 
         // A GValue a slot is handed points into storage its caller owns and
@@ -6205,6 +6240,7 @@ internal sealed class MarshalPlanner
     /// <param name="direction">How the argument is passed.</param>
     /// <param name="transfer">The effective ownership transfer.</param>
     /// <param name="identity">Whether the overlays call the argument identity preserving.</param>
+    /// <param name="nonNegative">Whether the overlays refuse a negative answer for the argument.</param>
     /// <param name="optional">Whether the caller may pass no storage for it.</param>
     /// <param name="planned">The arguments planned before this one.</param>
     /// <param name="reason">Set to what the skip ledger prints for a refusal of its own.</param>
@@ -6215,6 +6251,7 @@ internal sealed class MarshalPlanner
         ArgumentDirection direction,
         GirTransfer transfer,
         bool identity,
+        bool nonNegative,
         bool optional,
         IReadOnlyList<VfuncArgument> planned,
         ref string reason)
@@ -6225,7 +6262,7 @@ internal sealed class MarshalPlanner
             // Nothing is produced but a copy, so an identity claim about it
             // would be meaningless and a transfer says nothing either.
             return direction == ArgumentDirection.Out
-                ? new VfuncArgument(argument, VfuncBucket.OutScalar, IsOptional: optional)
+                ? new VfuncArgument(argument, VfuncBucket.OutScalar, IsOptional: optional, NonNegative: nonNegative)
                 : null;
         }
 

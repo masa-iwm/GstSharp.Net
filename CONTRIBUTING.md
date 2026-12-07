@@ -314,10 +314,10 @@ the `$comment` that it did — the generator cannot.
 ## The overlay keys of the subclassing surface
 
 `girs/overlays/fixups.json` steers what a subclassable class emits through
-ten keys, each documented by a `$comment-` entry beside it. `subclassable`
+eleven keys, each documented by a `$comment-` entry beside it. `subclassable`
 is the allowlist itself: a class named there gets a class struct mirror, one
 `OnX` member per bindable slot and a registration, and its whole parent chain
-gets mirrors as well. The other nine address a single slot, keyed
+gets mirrors as well. The other ten address a single slot, keyed
 `Ns.Class::vfunc`, or a single parameter of one, keyed
 `Ns.Class::vfunc#param`:
 
@@ -358,6 +358,13 @@ gets mirrors as well. The other nine address a single slot, keyed
   the instance is and settles no reference, so the one the caller means to
   drop stays the caller's. An entry that names no parameter of a slot, or one
   of another shape, is reported as `GEN0044`.
+* `vfuncNonNegativeOuts` — a `gint` or `gint64` out of a slot whose caller
+  takes no negative value, keyed like `vfuncSpans` and mapped onto the
+  citation of the C lines that say so. The trampoline throws before it stores a negative
+  answer, so the exception trap reports it, the storage keeps what the caller
+  preset and the slot answers its failure value. An entry that cites nothing
+  is refused while the overlays load, and one that names no `gint` or
+  `gint64` out of a slot is `GEN0066`, an error.
 
 One more key addresses a record rather than a slot:
 
@@ -484,7 +491,9 @@ writes for it says the base class takes a reference of its own, and only that
 entry says which call site does that and what the override owes it. A
 `vfuncFloatingReturns` entry on a slot that answers anything but a class
 instance is `GEN0059`, an error too: the mode mints a reference and sets a flag
-on the handle, and neither means anything for another shape of answer.
+on the handle, and neither means anything for another shape of answer. A
+`vfuncNonNegativeOuts` entry that names no `gint` or `gint64` out of a slot
+is `GEN0066`, an error: it would read as a guard and guard nothing.
 
 Never bump a number you cannot account for. Census drift that nobody asked for
 is a bug in the change — typically an accidental skip: an overlay entry that

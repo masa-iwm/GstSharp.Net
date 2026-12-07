@@ -208,6 +208,11 @@ internal enum VfuncReturnBucket
 /// a boxed value is copied and freed through its <c>GType</c> instead of
 /// through a reference count of its own.
 /// </param>
+/// <param name="NonNegative">
+/// Whether the argument is a gint or gint64 out whose caller takes no negative
+/// value, which the trampoline refuses before it stores it. Named by the
+/// overlay key <c>vfuncNonNegativeOuts</c>.
+/// </param>
 internal sealed record VfuncArgument(
     ArgumentPlan Argument,
     VfuncBucket Bucket,
@@ -215,7 +220,8 @@ internal sealed record VfuncArgument(
     string? IdentityReference = null,
     string? CountOf = null,
     bool IsOptional = false,
-    bool IsBoxed = false);
+    bool IsBoxed = false,
+    bool NonNegative = false);
 
 /// <summary>
 /// Everything the emitter needs to write one <c>&lt;virtual-method&gt;</c>: the
