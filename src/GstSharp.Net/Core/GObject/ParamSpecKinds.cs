@@ -88,9 +88,10 @@ internal enum ParamSpecKind
 /// <para>
 /// GObject publishes its parameter specification types as
 /// <c>g_param_spec_types</c>, an exported array of <c>GType</c>. That is a data
-/// symbol, and a P/Invoke reaches functions rather than data, so the types are
-/// resolved by name instead: every one of them is registered by the time any
-/// specification exists, because a specification is an instance of one.
+/// symbol, and a P/Invoke reaches functions rather than data, so the GObject
+/// types are resolved by name instead: every one of them is registered by the
+/// time any specification exists, because a specification is an instance of
+/// one. The two GStreamer types are resolved through their get_type functions.
 /// </para>
 /// <para>
 /// The table is built on first use rather than in a field initialiser: the

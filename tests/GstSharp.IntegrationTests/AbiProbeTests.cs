@@ -2527,9 +2527,11 @@ public sealed class AbiProbeTests
         AssertInstanceSize("GParamLong", expected);
         AssertInstanceSize("GParamULong", expected);
 
-        // The two GStreamer classes: six 4 byte fields, and one pointer. Both
-        // types are registered by their first use, so a specification of each
-        // is built before their sizes are queried.
+        // The two GStreamer classes: six 4 byte fields, and one pointer. A
+        // specification of each is wrapped first to check that
+        // ParamSpec.FromNative picks the right wrapper; the sizes are then
+        // queried through the get_type functions, which register the types
+        // themselves.
         using (ParamSpec fraction = ParamSpec.FromNative(
             ParamSpecNatives.Fraction("r", "r", "r", 0, 1, 100, 1, 30, 1, ParamSpecNatives.ReadWrite),
             Transfer.None))

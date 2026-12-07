@@ -139,18 +139,18 @@ public class NativeInstallPlannerTests
     {
         FakePlatformProbe probe = new FakePlatformProbe()
             .WithPathEntry(@"C:\Windows\system32")
-            .WithPathEntry(@"C:\src\msys64\ucrt64\bin")
-            .WithInstallation(@"C:\src\msys64\ucrt64\bin", GstFlavor.MinGW);
+            .WithPathEntry(@"D:\tools\msys64\ucrt64\bin")
+            .WithInstallation(@"D:\tools\msys64\ucrt64\bin", GstFlavor.MinGW);
 
         IReadOnlyList<NativeInstall> candidates = NativeInstallPlanner.EnumerateWindows(probe, null, null);
 
         NativeInstall found = Assert.Single(
             candidates,
-            candidate => string.Equals(candidate.Directory, @"C:\src\msys64\ucrt64\bin", StringComparison.OrdinalIgnoreCase));
+            candidate => string.Equals(candidate.Directory, @"D:\tools\msys64\ucrt64\bin", StringComparison.OrdinalIgnoreCase));
 
         Assert.Equal(GstFlavor.MinGW, found.Flavor);
         Assert.Equal(GstInstallOrigin.PathDirectory, found.Origin);
-        Assert.Contains(@"C:\src\msys64\ucrt64\bin", found.Source, StringComparison.Ordinal);
+        Assert.Contains(@"D:\tools\msys64\ucrt64\bin", found.Source, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -252,14 +252,14 @@ public class NativeInstallPlannerTests
     public void Msys2RootIsProbedForEveryPrefix()
     {
         FakePlatformProbe probe = new FakePlatformProbe()
-            .WithPathEntry(@"C:\src\msys64\usr\bin")
-            .WithInstallation(@"C:\src\msys64\mingw64\bin", GstFlavor.MinGW);
+            .WithPathEntry(@"D:\tools\msys64\usr\bin")
+            .WithInstallation(@"D:\tools\msys64\mingw64\bin", GstFlavor.MinGW);
 
         IReadOnlyList<NativeInstall> candidates = NativeInstallPlanner.EnumerateWindows(probe, null, null);
 
         Assert.Contains(
             candidates,
-            candidate => string.Equals(candidate.Directory, @"C:\src\msys64\mingw64\bin", StringComparison.OrdinalIgnoreCase));
+            candidate => string.Equals(candidate.Directory, @"D:\tools\msys64\mingw64\bin", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -268,8 +268,8 @@ public class NativeInstallPlannerTests
         // MSYS2 ships GLib with dozens of unrelated packages, so a root that
         // only has GLib must not pin the installation.
         FakePlatformProbe probe = new FakePlatformProbe()
-            .WithPathEntry(@"C:\src\msys64\ucrt64\bin")
-            .WithGLibOnly(@"C:\src\msys64\ucrt64\bin");
+            .WithPathEntry(@"D:\tools\msys64\ucrt64\bin")
+            .WithGLibOnly(@"D:\tools\msys64\ucrt64\bin");
 
         IReadOnlyList<NativeInstall> candidates = NativeInstallPlanner.EnumerateWindows(probe, null, null);
 

@@ -80,7 +80,7 @@ AppSinkSpans gate.
 
 ### Windows, MinGW flavor — MSYS2
 
-`msys2/setup-msys2@v2` in the UCRT64 environment with
+`msys2/setup-msys2` (v2.34.0, pinned by commit SHA) in the UCRT64 environment with
 `mingw-w64-ucrt-x86_64-gstreamer`, `-gst-plugins-base`, `-gst-plugins-good`,
 `-gst-plugins-bad-libs`, `-gst-editing-services` and `-gst-rtsp-server`. UCRT64
 rather than MINGW64 because the `mingw64` package repository no longer carries
@@ -602,13 +602,13 @@ Everything the scripts write goes below `artifacts/`, which is ignored by git.
 
 | Thing | Pin | Why |
 | --- | --- | --- |
-| `actions/checkout` `v7`, `actions/upload-artifact` `v7`, `actions/setup-dotnet` `v6`, `actions/cache` `v6` | major version only | current major versions; a major bump is a deliberate edit. `setup-dotnet` is used by `release.yml`, `publish-nuget.yml` and `docs.yml` only — `ci.yml` builds with the SDK its runner images ship, see "The gates" |
-| `msys2/setup-msys2` | `v2` | the `msys2-location` output the MinGW job reads |
+| `actions/checkout` `v7`, `actions/upload-artifact` `v7`, `actions/setup-dotnet` `v6`, `actions/cache` `v6` | full commit SHA, with the release tag in a trailing comment | every version change, a major bump included, is a deliberate edit. `setup-dotnet` is used by `release.yml`, `publish-nuget.yml` and `docs.yml` only — `ci.yml` builds with the SDK its runner images ship, see "The gates" |
+| `msys2/setup-msys2` | `v2.34.0`, by commit SHA | the `msys2-location` output the MinGW job reads |
 | .NET SDK | `global.json` (`10.0.100`, `rollForward: latestFeature`) | one place for the SDK version. The floor is the whole .NET 10 line rather than a feature band: every gate — build, the four test suites, generator determinism, package validation and the NativeAOT publish — was verified on 10.0.111, so a narrower floor would turn a working SDK away. `latestFeature` always climbs to the newest band present, so this floor decides only what is *refused*: CI runs on whatever the runners ship (10.0.4xx when this was written) and a contributor runs on whatever they have |
 | docfx | `2.78.5` (`.config/dotnet-tools.json`) | the documentation site is built from a pinned tool, so a local preview and the `Docs` workflow render the same thing. `rollForward: false`, so the tool refuses to run on a runtime other than the one it targets rather than rolling forward silently |
 | Package validation baseline | `1.28.17` (`PackageValidationBaselineVersion` in `src/Directory.Build.props`) | the newest published 1.28.x, moved forward once nuget.org serves each release. Following the newest release is what puts each release's additions under the guard; against an older one they could vanish unnoticed. Never 1.28.0, which predates the promise. The anchor starts over at the next GStreamer series |
 | GStreamer, Windows MSVC | `1.28.6` (`GSTREAMER_VERSION` in the job) | the version the binding is generated from |
-| GStreamer, Windows MinGW | whatever MSYS2 ships | the MSYS2 packages are not versioned per release; the ABI probes only require >= 1.24 |
+| GStreamer, Windows MinGW | whatever the package database bundled with the pinned setup-msys2 offers (`update: false`) | the MSYS2 packages are not versioned per release; the ABI probes only require >= 1.24 |
 | GStreamer, Linux | `ubuntu-24.04` and `ubuntu-24.04-arm` archives (1.24, both architectures) | the supported floor |
 | GStreamer, macOS | Homebrew `gstreamer` | rolling, currently 1.28 |
 
