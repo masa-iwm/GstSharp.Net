@@ -5870,6 +5870,7 @@ internal sealed class MarshalPlanner
         // is reported as stale.
         IReadOnlyList<string> guardBefore = [];
         IReadOnlyList<string> guardAfter = [];
+        IReadOnlyList<string> guardFinally = [];
         if (arguments.Any(static argument => argument.Bucket is VfuncBucket.OutScalar
                 or VfuncBucket.OutHandle
                 or VfuncBucket.InOutHandle
@@ -5877,10 +5878,12 @@ internal sealed class MarshalPlanner
             && _overlays.TryGetVfuncGuard(
                 overlayKey,
                 out IReadOnlyList<string>? before,
-                out IReadOnlyList<string>? after))
+                out IReadOnlyList<string>? after,
+                out IReadOnlyList<string>? @finally))
         {
             guardBefore = before;
             guardAfter = after;
+            guardFinally = @finally;
             _ = _consumedVfuncGuards.Add(overlayKey);
         }
 
@@ -5900,6 +5903,7 @@ internal sealed class MarshalPlanner
             DocNote = _overlays.TryGetVfuncDocNote(overlayKey, out string? note) ? note : null,
             GuardBefore = guardBefore,
             GuardAfter = guardAfter,
+            GuardFinally = guardFinally,
         };
     }
 

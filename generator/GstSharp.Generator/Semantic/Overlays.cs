@@ -218,12 +218,19 @@ internal sealed class Precondition
 /// verbatim, <see cref="Before"/> first thing inside the <c>try</c> of the
 /// trampoline and <see cref="After"/> once the override has answered and the non
 /// negative guards have passed, before any out is stored; an inout hand over
-/// value is already written back by then. A statement reaches the wrapper as
-/// <c>managed</c> and the answer of an out parameter <c>p</c> as the local
-/// <c>pValue</c>; the helper it calls is hand written in the <c>Custom/</c>
-/// partial of the class, so the compiler reports one that names nothing. A
-/// member other than these two and <c>$comment</c> is refused while the
-/// overlays load, so a misspelt one is not silently ignored.
+/// value is already written back by then. <see cref="Finally"/> is written first
+/// thing inside the <c>finally</c> block of that <c>try</c>, ahead of the
+/// cleanup the trampoline writes there, so it runs on every exit, a throwing
+/// guard or override included. A <see cref="Before"/> or <see cref="After"/>
+/// statement reaches the wrapper as <c>managed</c> and the answer of an out
+/// parameter <c>p</c> as the local <c>pValue</c>; a <see cref="Finally"/>
+/// statement sees the raw arguments of the slot under their C names,
+/// <c>managed</c> and the locals declared ahead of the <c>try</c>, not the
+/// answer, and must not throw: it would replace the exception being reported
+/// and skip the cleanup behind it. The helper a statement calls is hand written
+/// in the <c>Custom/</c> partial of the class, so the compiler reports one that
+/// names nothing. A member other than these three and <c>$comment</c> is
+/// refused while the overlays load, so a misspelt one is not silently ignored.
 /// </remarks>
 internal sealed class VfuncGuard
 {
@@ -249,6 +256,13 @@ internal sealed class VfuncGuard
     /// list may not be empty, and no element of it may be blank.
     /// </summary>
     public List<string>? After { get; set; }
+
+    /// <summary>
+    /// Gets or sets the statements written first thing inside the finally block
+    /// of the try. The list may be absent; no element of it may be blank, and no
+    /// statement may throw.
+    /// </summary>
+    public List<string>? Finally { get; set; }
 }
 
 /// <summary>
@@ -727,11 +741,16 @@ internal sealed class PlatformSupport
 /// <c>vfuncDefaults</c>, mapped onto C# statements its trampoline runs around
 /// the override: <c>before</c> first thing inside the try, <c>after</c> once
 /// the override answered and the non negative guards passed, before any out is
-/// stored; an inout hand over value is already written back by then. They are
-/// written out verbatim, reach the wrapper as <c>managed</c> and the answer of
-/// an out <c>p</c> as <c>pValue</c>, and call helpers hand written in
-/// <c>Custom/</c>. An entry without an after statement, with a blank one or
-/// with a member other than <c>before</c>, <c>after</c> and <c>$comment</c> is
+/// stored; an inout hand over value is already written back by then;
+/// <c>finally</c> first thing inside the finally block of that try, ahead of
+/// the trampoline's own cleanup, so on every exit. They are written out
+/// verbatim and call helpers hand written in <c>Custom/</c>; <c>before</c> and
+/// <c>after</c> reach the wrapper as <c>managed</c> and the answer of an out
+/// <c>p</c> as <c>pValue</c>, <c>finally</c> sees the raw arguments under their
+/// C names, <c>managed</c> and the locals declared ahead of the try, not the
+/// answer, and must not throw. An entry without an after statement, with a
+/// blank one or with a member other than <c>before</c>, <c>after</c>,
+/// <c>finally</c> and <c>$comment</c> is
 /// refused while the overlays load; one that names no slot whose trampoline
 /// stores an out is GEN0067, an error.</description></item>
 /// <item><description><c>docStrip</c>: <c>c:identifier</c> of a callable mapped
@@ -787,7 +806,7 @@ internal sealed class Overlays
     private readonly HashSet<string> _vfuncFloatingReturns;
     private readonly HashSet<string> _vfuncSiblingArguments;
     private readonly Dictionary<string, string> _vfuncNonNegativeOuts;
-    private readonly Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> _vfuncGuards;
+    private readonly Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After, IReadOnlyList<string> Finally)> _vfuncGuards;
     private readonly HashSet<string> _lentOpaqueRecords;
     private readonly Dictionary<string, string> _vfuncFailureValues;
     private readonly Dictionary<string, string> _instanceKeyedCallbacks;
@@ -821,7 +840,7 @@ internal sealed class Overlays
         HashSet<string> vfuncFloatingReturns,
         HashSet<string> vfuncSiblingArguments,
         Dictionary<string, string> vfuncNonNegativeOuts,
-        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> vfuncGuards,
+        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After, IReadOnlyList<string> Finally)> vfuncGuards,
         HashSet<string> lentOpaqueRecords,
         Dictionary<string, string> vfuncFailureValues,
         Dictionary<string, string> instanceKeyedCallbacks,
@@ -890,7 +909,7 @@ internal sealed class Overlays
         new HashSet<string>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
-        new Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)>(StringComparer.Ordinal),
+        new Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After, IReadOnlyList<string> Finally)>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
@@ -1180,7 +1199,7 @@ internal sealed class Overlays
             vfuncNonNegativeOuts[entry.Key] = entry.Value;
         }
 
-        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> vfuncGuards =
+        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After, IReadOnlyList<string> Finally)> vfuncGuards =
             new(StringComparer.Ordinal);
         foreach (KeyValuePair<string, VfuncGuard> entry in fixups.VfuncGuards ?? [])
         {
@@ -1191,7 +1210,7 @@ internal sealed class Overlays
                 throw new InvalidDataException(
                     $"The vfunc guard entry '{entry.Key}' declares the unknown member "
                     + $"'{unknown.Keys.Order(StringComparer.Ordinal).First()}'; "
-                    + "an entry declares 'before', 'after' and '$comment' only.");
+                    + "an entry declares 'before', 'after', 'finally' and '$comment' only.");
             }
 
             // The after statements are the guard: an entry without one would
@@ -1205,18 +1224,20 @@ internal sealed class Overlays
             }
 
             List<string> before = entry.Value.Before ?? [];
+            List<string> @finally = entry.Value.Finally ?? [];
 
             // A blank element writes an empty line and guards nothing; a null
             // one would fail in the writer without naming the key.
             if (before.Any(static statement => string.IsNullOrWhiteSpace(statement))
-                || after.Any(static statement => string.IsNullOrWhiteSpace(statement)))
+                || after.Any(static statement => string.IsNullOrWhiteSpace(statement))
+                || @finally.Any(static statement => string.IsNullOrWhiteSpace(statement)))
             {
                 throw new InvalidDataException(
                     $"The vfunc guard entry '{entry.Key}' declares a blank statement; "
                     + "a guard without a statement guards nothing.");
             }
 
-            vfuncGuards[entry.Key] = ([.. before], [.. after]);
+            vfuncGuards[entry.Key] = ([.. before], [.. after], [.. @finally]);
         }
 
         HashSet<string> lentOpaqueRecords = new(StringComparer.Ordinal);
@@ -1631,21 +1652,25 @@ internal sealed class Overlays
     /// <param name="key">The slot, as <c>GstBase.BaseParse::handle_frame</c>.</param>
     /// <param name="before">Receives the statements written before the override is invoked.</param>
     /// <param name="after">Receives the statements written once the override answered.</param>
+    /// <param name="finally">Receives the statements written first thing inside the finally block.</param>
     /// <returns>Whether the slot carries a guard.</returns>
     internal bool TryGetVfuncGuard(
         string key,
         [NotNullWhen(true)] out IReadOnlyList<string>? before,
-        [NotNullWhen(true)] out IReadOnlyList<string>? after)
+        [NotNullWhen(true)] out IReadOnlyList<string>? after,
+        [NotNullWhen(true)] out IReadOnlyList<string>? @finally)
     {
-        if (_vfuncGuards.TryGetValue(key, out (IReadOnlyList<string> Before, IReadOnlyList<string> After) guard))
+        if (_vfuncGuards.TryGetValue(key, out (IReadOnlyList<string> Before, IReadOnlyList<string> After, IReadOnlyList<string> Finally) guard))
         {
             before = guard.Before;
             after = guard.After;
+            @finally = guard.Finally;
             return true;
         }
 
         before = null;
         after = null;
+        @finally = null;
         return false;
     }
 

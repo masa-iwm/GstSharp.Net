@@ -336,7 +336,14 @@ public unsafe partial class BaseParse
     /// place of what the override answered. A positive skipsize in a call in which FinishFrame
     /// consumed input is refused the same way: the base class asserts on the pair on every
     /// version (gstbaseparse.c:2335), so finish the frame with a skip size of zero and answer
-    /// the skip in the next call - the base class comes back at once while input is left.</para>
+    /// the skip in the next call - the base class comes back at once while input is left. A
+    /// call that ends with nothing skipped and no input consumed while the frame has lost its
+    /// buffer - FinishFrame with a size of zero and an output buffer, PushFrame on the frame
+    /// itself, or an exception thrown after either - made the base class read a null buffer
+    /// before GStreamer 1.28.9 and on the 1.29.1 and 1.29.2 development releases, which predate
+    /// the fix (gstbaseparse.c:2393 at 1.28.6, :2390 at 1.29.2; :2397 at 1.28.9 checks). On
+    /// those versions the binding puts an empty buffer into the frame when the call ends, which
+    /// gives what 1.28.9 does: the call counts as a request for more data.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -543,7 +550,14 @@ public unsafe partial class BaseParse
     /// place of what the override answered. A positive skipsize in a call in which FinishFrame
     /// consumed input is refused the same way: the base class asserts on the pair on every
     /// version (gstbaseparse.c:2335), so finish the frame with a skip size of zero and answer
-    /// the skip in the next call - the base class comes back at once while input is left.</para>
+    /// the skip in the next call - the base class comes back at once while input is left. A
+    /// call that ends with nothing skipped and no input consumed while the frame has lost its
+    /// buffer - FinishFrame with a size of zero and an output buffer, PushFrame on the frame
+    /// itself, or an exception thrown after either - made the base class read a null buffer
+    /// before GStreamer 1.28.9 and on the 1.29.1 and 1.29.2 development releases, which predate
+    /// the fix (gstbaseparse.c:2393 at 1.28.6, :2390 at 1.29.2; :2397 at 1.28.9 checks). On
+    /// those versions the binding puts an empty buffer into the frame when the call ends, which
+    /// gives what 1.28.9 does: the call counts as a request for more data.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -988,6 +1002,7 @@ public unsafe partial class BaseParse
             }
             finally
             {
+                RestoreFrameBuffer(frame);
             }
         }
         catch (Exception exception)

@@ -1852,6 +1852,27 @@ internal sealed class VfuncEmitter
         writer.CloseBlock();
         writer.WriteLine("finally");
         writer.OpenBlock();
+
+        // The finally statements of a vfuncGuards entry stand first, so that
+        // they may still use a lent wrapper and run even if the cleanup behind
+        // them throws; they see nothing declared inside the try. Without any,
+        // nothing is written and the block reads as it did before the member.
+        if (plan.GuardFinally.Count > 0)
+        {
+            foreach (string statement in plan.GuardFinally)
+            {
+                writer.WriteLine(statement);
+            }
+
+            if (lent.Count > 0
+                || produced.Any(static argument => argument.Bucket != VfuncBucket.OutScalar
+                    && (argument.Bucket != VfuncBucket.OutHandle
+                        || argument.Argument.Flavor != HandleFlavor.GObject)))
+            {
+                writer.WriteLine();
+            }
+        }
+
         foreach (VfuncArgument argument in lent)
         {
             writer.WriteLine(argument.Argument.Name + "Value?.Detach();");

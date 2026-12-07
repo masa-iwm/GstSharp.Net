@@ -1,3 +1,5 @@
+extern alias gstsharp;
+
 using Gst;
 using Gst.Audio;
 using Gst.Base;
@@ -289,6 +291,216 @@ public sealed unsafe class SubclassCodecTests
         Assert.True(parser.Finished >= 2);
         Assert.True(parser.Skips >= 1);
         Assert.True(sink.Rendered >= 1);
+    }
+
+    /// <summary>
+    /// The helper the trampoline of <c>handle_frame</c> calls on every exit
+    /// leaves a frame that has a buffer alone, and gives one without a buffer
+    /// an empty buffer only before GStreamer 1.28.9 and on the 1.29.1 and
+    /// 1.29.2 development releases, where the base class reads the field
+    /// without a NULL test (<c>gstbaseparse.c:2393</c> at 1.28.6, <c>:2390</c>
+    /// at 1.29.2; <c>:2397</c> at 1.28.9 tests for one).
+    /// </summary>
+    [Fact]
+    public void AFrameWithoutABufferIsGivenAnEmptyOneBeforeTheBaseClassReadsIt()
+    {
+        LogNativeVersion();
+
+        using Gst.Buffer data = Gst.Buffer.NewAllocate(null, 16, null)!;
+        using BaseParseFrame frame = BaseParseFrame.New(data, 0, 0);
+
+        // A frame that has a buffer keeps the one it has, on every version.
+        BaseParse.RestoreFrameBuffer(frame.Handle);
+        using (Gst.Buffer? kept = frame.GetBuffer())
+        {
+            Assert.NotNull(kept);
+            Assert.Equal(data.Handle, kept.Handle);
+        }
+
+        frame.SetBuffer(null);
+        bool expected = BaseParse.NullFrameBuffer.ComputeIsRead(gstsharp::GstSharp.NativeVersion);
+        BaseParse.RestoreFrameBuffer(frame.Handle);
+
+        using Gst.Buffer? after = frame.GetBuffer();
+        if (expected)
+        {
+            Assert.NotNull(after);
+            Assert.Equal(0u, after.GetSize());
+            Assert.False(after.HasFlags(BufferFlags.Discont));
+        }
+        else
+        {
+            Assert.Null(after);
+        }
+
+        BaseParse.RestoreFrameBuffer(nint.Zero);
+
+        // The owned frame releases the stored buffer when it is disposed
+        // (gst_base_parse_frame_free).
+    }
+
+    /// <summary>
+    /// The version gate of that fix-up, on fixed versions: every release
+    /// before 1.28.9 and the 1.29 development releases up to 1.29.2 read the
+    /// buffer without a NULL test; 1.28.9 and later 1.28 releases, 1.29.3 and
+    /// later, and 1.30 test for one.
+    /// </summary>
+    [Theory]
+    [InlineData(1u, 24u, 2u, true)]
+    [InlineData(1u, 26u, 11u, true)]
+    [InlineData(1u, 28u, 8u, true)]
+    [InlineData(1u, 29u, 0u, true)]
+    [InlineData(1u, 29u, 2u, true)]
+    [InlineData(1u, 28u, 9u, false)]
+    [InlineData(1u, 28u, 10u, false)]
+    [InlineData(1u, 29u, 3u, false)]
+    [InlineData(1u, 30u, 0u, false)]
+    public void TheEmptyBufferFixUpAppliesExactlyToTheVersionsWithoutTheNullTest(
+        uint major, uint minor, uint micro, bool isRead)
+    {
+        Assert.Equal(isRead, BaseParse.NullFrameBuffer.ComputeIsRead(new Gst.Version(major, minor, micro, 0)));
+    }
+
+    /// <summary>
+    /// A managed parser that leaves the frame it was handed without a buffer
+    /// and answers a skip size of zero with nothing consumed is read as asking
+    /// for more data, on every version: from 1.28.9 the base class tests the
+    /// buffer for NULL, and before it and on the 1.29.1 and 1.29.2 development
+    /// releases the binding put an empty one there rather than let the base
+    /// class read the missing one (<c>gstbaseparse.c:2393</c> at 1.28.6). The stream goes on afterwards.
+    /// </summary>
+    /// <param name="route">How the parser leaves the frame without a buffer, a <see cref="ProbeEmptiedFrameParse.Route"/> name.</param>
+    [Theory]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Route.FinishZero))]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Route.DropZero))]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Route.PushHanded))]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Route.ClearBuffer))]
+    public void AFrameLeftWithoutABufferAsksForMoreData(string route)
+    {
+        LogNativeVersion();
+
+        ProbeEmptiedFrameParse.Route emptyBy = Enum.Parse<ProbeEmptiedFrameParse.Route>(route);
+        using Pipeline pipeline = Pipeline.New("emptied-frame-parser");
+        using ProbeEmptiedFrameParse parser = new()
+        {
+            EmptyBy = emptyBy,
+            Afterwards = ProbeEmptiedFrameParse.Then.AnswerZero,
+        };
+        using ProbeAnySink sink = new();
+        Element source = ElementFactory.Make("audiotestsrc", "emptied-frame-source")
+            ?? throw new InvalidOperationException("audiotestsrc is part of the base plugins.");
+
+        source.SetProperty("num-buffers", 40);
+        Assert.True(pipeline.AddMany(source, parser, sink));
+        Assert.True(source.Link(parser));
+        Assert.True(parser.Link(sink));
+
+        TrapWatch.NothingIsReported(() => BusPump.RunToEos(pipeline, BusTimeout, _output));
+
+        _output.WriteLine(
+            FormattableString.Invariant($"emptied frame ({route}): calls={parser.Calls}, emptied={parser.Emptied}, ")
+            + FormattableString.Invariant($"finished={parser.Finished}, rendered={sink.Rendered}"));
+
+        Assert.Equal(ProbeEmptiedFrameParse.Limit, parser.Emptied);
+
+        // The stream went on after the empty rounds.
+        Assert.True(parser.Finished >= 1);
+        Assert.True(sink.Rendered >= 1);
+    }
+
+    /// <summary>
+    /// A managed parser that finishes the frame it was handed with a size of
+    /// zero and then throws or answers a negative skip size fails the stream:
+    /// the skip size stays at zero, which before GStreamer 1.28.9 and on the
+    /// 1.29.1 and 1.29.2 development releases made the base class read the
+    /// buffer the finished frame no longer has; on those versions the binding
+    /// puts an empty one there on every exit of the trampoline, the exception
+    /// one included.
+    /// </summary>
+    /// <param name="then">What the parser does once it finished the frame, a <see cref="ProbeEmptiedFrameParse.Then"/> name.</param>
+    [Theory]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Then.Throw))]
+    [InlineData(nameof(ProbeEmptiedFrameParse.Then.NegativeSkip))]
+    public void AFailureAfterAZeroSizedFinishFailsTheStreamInsteadOfCrashing(string then)
+    {
+        const string NegativeSkipRefusal =
+            "OnHandleFrame answered a negative skipsize, which handle_frame does not allow.";
+
+        LogNativeVersion();
+
+        ProbeEmptiedFrameParse.Then afterwards = Enum.Parse<ProbeEmptiedFrameParse.Then>(then);
+        string expectedMessage = afterwards == ProbeEmptiedFrameParse.Then.Throw
+            ? ProbeEmptiedFrameParse.ThrownMessage
+            : NegativeSkipRefusal;
+
+        using Pipeline pipeline = Pipeline.New("emptied-frame-failure-parser");
+        using ProbeEmptiedFrameParse parser = new()
+        {
+            EmptyBy = ProbeEmptiedFrameParse.Route.FinishZero,
+            Afterwards = afterwards,
+        };
+        using ProbeAnySink sink = new();
+        Element source = ElementFactory.Make("audiotestsrc", "emptied-frame-failure-source")
+            ?? throw new InvalidOperationException("audiotestsrc is part of the base plugins.");
+
+        source.SetProperty("num-buffers", 40);
+        Assert.True(pipeline.AddMany(source, parser, sink));
+        Assert.True(source.Link(parser));
+        Assert.True(parser.Link(sink));
+
+        List<Exception> reported = [];
+        void OnReported(Exception exception)
+        {
+            lock (reported)
+            {
+                reported.Add(exception);
+            }
+        }
+
+        ExceptionTrap.UnhandledException += OnReported;
+        try
+        {
+            Bus bus = pipeline.GetBus();
+            Assert.NotEqual(StateChangeReturn.Failure, pipeline.SetState(State.Playing));
+
+            using (Message? message = BusPump.WaitFor(bus, MessageType.Error, BusTimeout))
+            {
+                Assert.NotNull(message);
+            }
+
+            // The drain the EOS after the flow error triggers calls the slot
+            // again on the streaming thread; NULL joins it before anything is
+            // read below.
+            _ = pipeline.SetState(State.Null);
+        }
+        finally
+        {
+            _ = pipeline.SetState(State.Null);
+            ExceptionTrap.UnhandledException -= OnReported;
+        }
+
+        int calls = parser.Calls;
+        int emptied = parser.Emptied;
+        int failures;
+        lock (reported)
+        {
+            // The trap is process wide, so only the exceptions of this parser
+            // are counted.
+            failures = reported.Count(exception =>
+                exception is InvalidOperationException
+                && string.Equals(exception.Message, expectedMessage, StringComparison.Ordinal));
+        }
+
+        _output.WriteLine(
+            FormattableString.Invariant($"failure after a zero sized finish ({then}): calls={calls}, emptied={emptied}, ")
+            + FormattableString.Invariant($"failures={failures}, rendered={sink.Rendered}"));
+
+        // Bounded: the base class left its loop on the flow error.
+        Assert.InRange(calls, 1, 8);
+        Assert.True(emptied >= 1);
+
+        // Every call that emptied the frame failed exactly once.
+        Assert.Equal(emptied, failures);
     }
 
     /// <summary>
@@ -765,5 +977,12 @@ public sealed unsafe class SubclassCodecTests
         _output.WriteLine(error.Message);
         Assert.Contains("HandleFrameOverride", error.Message, StringComparison.Ordinal);
         Assert.False(GType.FromName(typeName).IsValid);
+    }
+
+    private void LogNativeVersion()
+    {
+        Gst.Version version = gstsharp::GstSharp.NativeVersion;
+        _output.WriteLine(FormattableString.Invariant(
+            $"native version: {version.Description} ({version.Major}.{version.Minor}.{version.Micro}.{version.Nano})"));
     }
 }

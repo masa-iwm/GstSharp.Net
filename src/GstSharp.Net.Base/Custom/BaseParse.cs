@@ -53,4 +53,68 @@ public unsafe partial class BaseParse
                 "OnHandleFrame answered a positive skipsize after FinishFrame consumed input, which handle_frame does not allow.");
         }
     }
+
+    /// <summary>
+    /// Puts an empty buffer into a frame that has none, on the versions whose
+    /// base class reads the field without looking; the trampoline of
+    /// <c>handle_frame</c> calls it from its <c>finally</c> block.
+    /// </summary>
+    /// <param name="frame">The raw frame <c>handle_frame</c> was handed, or zero.</param>
+    /// <remarks>
+    /// Once the slot has returned with nothing skipped and nothing flushed,
+    /// <c>gst_base_parse_handle_buffer</c> reads the DISCONT flag off
+    /// <c>frame-&gt;buffer</c>: unguarded at <c>gstbaseparse.c:2332</c> (1.24.2)
+    /// and <c>:2393</c> (1.28.6), behind a NULL test from 1.28.9 on
+    /// (<c>:2397</c> at 1.28.9). The 1.29.1 and 1.29.2 development releases
+    /// predate that fix and still read it unguarded (<c>:2390</c>), so the
+    /// fix-up applies before 1.28.9 and on 1.29.0 through 1.29.2 (1.29.0: git
+    /// builds only). The field
+    /// is NULL whenever the frame was pushed or dropped (<c>:2624-2627</c>,
+    /// <c>:2824</c> at 1.28.6). An empty buffer carries no DISCONT flag and
+    /// is released by the <c>gst_base_parse_frame_free</c> that follows
+    /// (<c>:2397</c> at 1.28.6, <c>:767-769</c>); nothing else reads the
+    /// field in between. Nothing is
+    /// predicted: a frame whose input was consumed gets the buffer too and
+    /// only has it released again, and the skip size is not consulted,
+    /// because C rewrites a positive one to zero when the adapter is empty
+    /// (<c>:2373</c>). The method must not throw, being called from a
+    /// <c>finally</c>: it reads one static and one field, and calls a
+    /// function every GStreamer 1.x exports.
+    /// </remarks>
+    internal static void RestoreFrameBuffer(nint frame)
+    {
+        if (frame == nint.Zero || !NullFrameBuffer.IsRead)
+        {
+            return;
+        }
+
+        BaseParseFrameRaw* raw = (BaseParseFrameRaw*)frame;
+        if (raw->Buffer == nint.Zero)
+        {
+            raw->Buffer = Gst.GstNative.BufferNew();
+        }
+    }
+
+    /// <summary>
+    /// Whether the loaded GStreamer lacks the NULL test of 1.28.9: any version
+    /// before 1.28.9, and the 1.29.1 and 1.29.2 development releases.
+    /// </summary>
+    internal static class NullFrameBuffer
+    {
+        // Read on first use, which is inside a slot and so after the native
+        // library is loaded; the version is read from the library itself, so
+        // it does not depend on GstSharp.Initialize. The 1.26 series never
+        // received the fix, so the test is on the full version and not on the
+        // minor. Upstream fix 148c092b75 is on main (backported as 991aa3520c,
+        // in 1.28.9) and in no 1.29 tag up to 1.29.2.
+        internal static readonly bool IsRead = ComputeIsRead(Gst.Version.FromNative());
+
+        // Keeps the type from being initialised ahead of its first use.
+        static NullFrameBuffer()
+        {
+        }
+
+        internal static bool ComputeIsRead(Gst.Version version) =>
+            !version.IsAtLeast(1, 28, 9) || (version.Major == 1 && version.Minor == 29 && version.Micro <= 2);
+    }
 }

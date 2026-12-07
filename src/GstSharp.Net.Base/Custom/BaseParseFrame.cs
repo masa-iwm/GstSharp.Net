@@ -41,10 +41,14 @@ public sealed partial class BaseParseFrame
     /// </para>
     /// <para>
     /// Clearing the field is what <c>gst_aac_parse_pre_push_frame</c> does
-    /// after it has moved the buffer into the output buffer: the field is
-    /// dereferenced unguarded once <c>handle_frame</c> returns having neither
-    /// finished nor skipped anything, where the base class reads the DISCONT
-    /// flag off it, and by <c>gst_base_parse_frame_copy</c>, while both
+    /// after it has moved the buffer into the output buffer: the field is read
+    /// without a NULL test by <c>gst_base_parse_frame_copy</c> on every version,
+    /// and before GStreamer 1.28.9 (and on the 1.29.1 and 1.29.2 development
+    /// releases) also once <c>handle_frame</c> returns having
+    /// neither finished nor skipped anything, where the base class reads the
+    /// DISCONT flag off it (the trampoline of
+    /// <see cref="BaseParse.OnHandleFrame"/> stores an empty buffer on those
+    /// versions rather than let that happen), while both
     /// <c>gst_base_parse_finish_frame</c> and <c>gst_base_parse_push_frame</c>
     /// refuse a frame without one. A <c>pre_push_frame</c> override that has
     /// written <see cref="SetOutBuffer"/> is therefore the one place where

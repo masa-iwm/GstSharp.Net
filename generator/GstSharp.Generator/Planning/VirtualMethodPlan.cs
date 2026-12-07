@@ -305,4 +305,12 @@ internal sealed class VirtualMethodPlan
     /// stores no out.
     /// </summary>
     internal IReadOnlyList<string> GuardAfter { get; init; } = [];
+
+    /// <summary>
+    /// Gets the statements the trampoline runs first thing inside the finally
+    /// block of its try, on every exit and ahead of its own cleanup. Named by
+    /// the overlay key <c>vfuncGuards</c>; empty for a slot whose trampoline
+    /// stores no out.
+    /// </summary>
+    internal IReadOnlyList<string> GuardFinally { get; init; } = [];
 }

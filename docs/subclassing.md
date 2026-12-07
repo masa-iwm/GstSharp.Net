@@ -1961,7 +1961,19 @@ six declares a slot: what an effect overrides belongs to `GES.TrackElement`, to
   or skip first and finish afterwards. One case is refused that C would let
   through: a `FinishFrame` asking for more than the parser holds fails with a
   critical and consumes nothing, yet marks the call, because the binding
-  cannot see why the call failed.
+  cannot see why the call failed. A call may also end with nothing skipped
+  and nothing consumed while the frame it was handed has lost its buffer:
+  `FinishFrame` with a size of zero and an output buffer set, `PushFrame` on
+  that frame, or an exception thrown after a frame was finished, which leaves
+  the skip size at zero. From GStreamer 1.28.9 the base class treats that as
+  a request for more data (`gstbaseparse.c:2397` at 1.28.9). Before 1.28.9 -
+  every 1.24 and 1.26 release included - and on the 1.29.1 and 1.29.2
+  development releases, which predate the fix, it reads the missing buffer and
+  the process dies (`:2332` at 1.24.2, `:2393` at 1.28.6, `:2390` at 1.29.2).
+  On those versions the
+  binding stores an empty buffer in the frame when `OnHandleFrame` ends,
+  however it ends, so the outcome is the one of 1.28.9 everywhere. Nothing is
+  refused and no parser has to change.
 * **Three shapes that crashed the editing services are refused before the
   call.** A `null` asset id for a `GESEffect` or a `GESEffectClip` type throws
   `ArgumentException` out of `GES.Asset.Request`, `GES.Asset.RequestAsync` and

@@ -369,15 +369,20 @@ gets mirrors as well. The other eleven address a single slot, keyed
   override, keyed `Ns.Class::vfunc`: `before` first thing inside its `try`,
   `after` once the override answered and the non-negative guards passed,
   before any out is stored; an inout hand-over value is already written
-  back by then. It is the trampoline counterpart of `preconditions`: the
+  back by then. `finally` is written first thing inside the `finally` block
+  of that `try`, ahead of the cleanup the trampoline writes there: it runs
+  on every exit, a throwing guard or override included, sees the raw
+  arguments under their C names, `managed` and the locals declared ahead of
+  the `try`, and must not throw - it would replace the exception being
+  reported. It is the trampoline counterpart of `preconditions`: the
   statements are written out verbatim, reach the wrapper as `managed` and
   the answer of an out `p` as `pValue`, and call helpers hand written in
   the `Custom/` partial of the class. One that throws is reported through
   the exception trap and the slot answers its failure value. An entry
   without an `after` statement, with a blank one or with a member other
-  than `before`, `after` and `$comment` is refused while the overlays load,
-  and one that names no slot whose trampoline stores an out is `GEN0067`,
-  an error.
+  than `before`, `after`, `finally` and `$comment` is refused while the
+  overlays load, and one that names no slot whose trampoline stores an out
+  is `GEN0067`, an error.
 
 One more key addresses a record rather than a slot:
 

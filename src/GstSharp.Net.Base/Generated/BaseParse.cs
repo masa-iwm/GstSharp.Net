@@ -263,7 +263,11 @@ public abstract unsafe partial class BaseParse : Gst.Element
     /// A size above zero counts as input consumed in the OnHandleFrame call that is running,
     /// whatever this call answers: the base class asserts when the same call also answers a
     /// positive skip size (gstbaseparse.c:2335), so the binding refuses that skip. Finish with
-    /// a skip size of zero and skip in the next call.
+    /// a skip size of zero and skip in the next call. A size of zero is accepted with an output
+    /// buffer set and consumes nothing. Inside OnHandleFrame, on the frame that call was handed
+    /// and with a skip size of zero, that crashed the base class before GStreamer 1.28.9 and on
+    /// the 1.29.1 and 1.29.2 development releases (gstbaseparse.c:2393 at 1.28.6); the binding
+    /// keeps those versions from it, see OnHandleFrame.
     /// </para>
     /// </remarks>
     /// <param name="frame">a #GstBaseParseFrame</param>

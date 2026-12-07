@@ -124,6 +124,9 @@ internal static unsafe partial class GstNative
     [LibraryImport("Gst", EntryPoint = "gst_caps_new_empty")]
     internal static partial nint CapsNewEmpty();
 
+    [LibraryImport("Gst", EntryPoint = "gst_buffer_new")]
+    internal static partial nint BufferNew();
+
     /// <summary>The <c>gst_element_factory_make</c> entry point.</summary>
     [LibraryImport("Gst", EntryPoint = "gst_element_factory_make")]
     private static partial nint ElementFactoryMake(byte* factoryName, byte* name);
