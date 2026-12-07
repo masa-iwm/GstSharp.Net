@@ -88,8 +88,8 @@ public sealed unsafe class SubclassCodecTests
     /// trampoline: the exception is reported through the trap, the skip size
     /// stays at the zero the base class preset and the slot answers
     /// <see cref="FlowReturn.Error"/> whatever the override answered, so the
-    /// stream fails with an error rather than spinning (before 1.28.9) or
-    /// asserting (from 1.28.9 on).
+    /// stream fails with an error rather than spinning (before 1.28.9, and on
+    /// 1.29.1 and 1.29.2) or asserting (from 1.28.9 on otherwise).
     /// </summary>
     /// <param name="answer">The flow return the override answers beside the negative skip size.</param>
     [Theory]
@@ -129,8 +129,9 @@ public sealed unsafe class SubclassCodecTests
             // sends EOS is not part of the contract. Were the guard lost, the
             // Error row would fail by assertion (no refusal reported), while
             // the Ok row would re-enter the slot for ever on 1.28.8 and
-            // earlier (and abort on 1.28.9), which the CI's blame-hang timeout
-            // turns into a red run rather than this wait.
+            // earlier and on 1.29.1 and 1.29.2 (and abort on 1.28.9 and
+            // later), which the CI's blame-hang timeout turns into a red run
+            // rather than this wait.
             using (Message? message = BusPump.WaitFor(bus, MessageType.Error, BusTimeout))
             {
                 Assert.NotNull(message);

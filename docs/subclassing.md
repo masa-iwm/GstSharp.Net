@@ -1937,12 +1937,13 @@ six declares a slot: what an effect overrides belongs to `GES.TrackElement`, to
   `skipsize`: zero for "nothing to
   skip", which together with no finished frame asks for more data, and a
   positive count to drop that many bytes and resynchronise. A negative value
-  has no meaning: before GStreamer 1.28.9 one that comes with `FlowReturn.Ok`
-  (or `NotLinked` when pushed) and no finished frame makes the base class call
-  the slot again for ever, and from 1.28.9 on the base class asserts on one
-  whatever the override answered (`gstbaseparse.c:2337` at 1.28.9), which
-  takes the process down on a build with assertions enabled. The binding
-  refuses it on every version: the trampoline reports an
+  has no meaning: before GStreamer 1.28.9, and on the 1.29.1 and 1.29.2
+  development releases, one that comes with `FlowReturn.Ok` (or `NotLinked`
+  when pushed) and no finished frame makes the base class call the slot again
+  for ever, and from 1.28.9 on, those two releases aside, the base class
+  asserts on one whatever the override answered (`gstbaseparse.c:2337` at
+  1.28.9), which takes the process down on a build with assertions enabled.
+  The binding refuses it on every version: the trampoline reports an
   `InvalidOperationException` through the exception trap, leaves the skip size
   at the zero the base class preset and answers `FlowReturn.Error` in place of
   whatever the override answered, so the stream fails with an error on the
