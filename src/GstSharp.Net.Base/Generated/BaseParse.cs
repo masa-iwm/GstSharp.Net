@@ -259,6 +259,12 @@ public abstract unsafe partial class BaseParse : Gst.Element
     /// Note that the latter buffer is invalidated by this call, whereas the
     /// caller retains ownership of @frame.
     /// </para>
+    /// <para>
+    /// A size above zero counts as input consumed in the OnHandleFrame call that is running,
+    /// whatever this call answers: the base class asserts when the same call also answers a
+    /// positive skip size (gstbaseparse.c:2335), so the binding refuses that skip. Finish with
+    /// a skip size of zero and skip in the next call.
+    /// </para>
     /// </remarks>
     /// <param name="frame">a #GstBaseParseFrame</param>
     /// <param name="size">consumed input data represented by frame</param>
@@ -266,6 +272,7 @@ public abstract unsafe partial class BaseParse : Gst.Element
     public Gst.FlowReturn FinishFrame(Gst.Base.BaseParseFrame frame, int size)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        NoteFinishFrame(frame, size);
         int nativeResult = GstBaseParseFinishFrame(Handle, frame.Handle, size);
         Gst.FlowReturn result = (Gst.FlowReturn)nativeResult;
         System.GC.KeepAlive(this);

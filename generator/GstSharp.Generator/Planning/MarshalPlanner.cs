@@ -526,6 +526,9 @@ internal sealed class MarshalPlanner
     /// <summary>The non negative out keys this run has matched, shared for the same reason.</summary>
     private readonly HashSet<string> _consumedNonNegativeOuts;
 
+    /// <summary>The vfunc guard keys this run has emitted, shared for the same reason.</summary>
+    private readonly HashSet<string> _consumedVfuncGuards;
+
     /// <summary>
     /// The gir names of the opaque records this run has seen a slot lent, shared
     /// across the modules of a run: the lenders of a record of the core module
@@ -617,6 +620,10 @@ internal sealed class MarshalPlanner
     /// The set the non negative out entries that matched a gint or gint64 out
     /// of a slot are recorded in, shared for the same reason.
     /// </param>
+    /// <param name="consumedVfuncGuards">
+    /// The set the vfunc guard entries that were emitted into a trampoline
+    /// that stores an out are recorded in, shared for the same reason.
+    /// </param>
     internal MarshalPlanner(
         Repository repository,
         Classifier classifier,
@@ -636,7 +643,8 @@ internal sealed class MarshalPlanner
         HashSet<string>? consumedSiblingArguments = null,
         HashSet<string>? lentOpaqueRecords = null,
         HashSet<string>? consumedSkips = null,
-        HashSet<string>? consumedNonNegativeOuts = null)
+        HashSet<string>? consumedNonNegativeOuts = null,
+        HashSet<string>? consumedVfuncGuards = null)
     {
         _repository = repository;
         _classifier = classifier;
@@ -664,6 +672,8 @@ internal sealed class MarshalPlanner
         _consumedSkips = consumedSkips ?? new HashSet<string>(StringComparer.Ordinal);
         _consumedNonNegativeOuts =
             consumedNonNegativeOuts ?? new HashSet<string>(StringComparer.Ordinal);
+        _consumedVfuncGuards =
+            consumedVfuncGuards ?? new HashSet<string>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -5854,6 +5864,26 @@ internal sealed class MarshalPlanner
             return null;
         }
 
+        // The statements of a guard run inside the try the trampoline opens
+        // only for a slot that stores an out, and the after half is placed
+        // before those stores; on any other slot the entry stays unconsumed and
+        // is reported as stale.
+        IReadOnlyList<string> guardBefore = [];
+        IReadOnlyList<string> guardAfter = [];
+        if (arguments.Any(static argument => argument.Bucket is VfuncBucket.OutScalar
+                or VfuncBucket.OutHandle
+                or VfuncBucket.InOutHandle
+                or VfuncBucket.InOutHandOver)
+            && _overlays.TryGetVfuncGuard(
+                overlayKey,
+                out IReadOnlyList<string>? before,
+                out IReadOnlyList<string>? after))
+        {
+            guardBefore = before;
+            guardAfter = after;
+            _ = _consumedVfuncGuards.Add(overlayKey);
+        }
+
         return new VirtualMethodPlan
         {
             Method = method,
@@ -5868,6 +5898,8 @@ internal sealed class MarshalPlanner
             NonNullReturn = _overlays.TryGetVfuncNonNullReturn(overlayKey, out string? failure) ? failure : null,
             FailureValue = _overlays.TryGetVfuncFailureValue(overlayKey, out string? trapped) ? trapped : null,
             DocNote = _overlays.TryGetVfuncDocNote(overlayKey, out string? note) ? note : null,
+            GuardBefore = guardBefore,
+            GuardAfter = guardAfter,
         };
     }
 

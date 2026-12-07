@@ -112,6 +112,7 @@ internal static class GenerationPipeline
         HashSet<string> consumedHandWrittenMembers = new(StringComparer.Ordinal);
         HashSet<string> consumedSiblingArguments = new(StringComparer.Ordinal);
         HashSet<string> consumedNonNegativeOuts = new(StringComparer.Ordinal);
+        HashSet<string> consumedVfuncGuards = new(StringComparer.Ordinal);
         HashSet<string> lentOpaqueRecords = new(StringComparer.Ordinal);
 
         // The skip entries the planner matched against a type nothing else
@@ -159,6 +160,7 @@ internal static class GenerationPipeline
                     consumedDocStrips,
                     consumedSiblingArguments,
                     consumedNonNegativeOuts,
+                    consumedVfuncGuards,
                     lentOpaqueRecords,
                     consumedSkips,
                     subclasses,
@@ -431,6 +433,28 @@ internal static class GenerationPipeline
                 + "subclassable class; the entry is stale.");
         }
 
+        // A vfunc guard entry is only consumed where its statements were
+        // written into a trampoline that stores an out. One that named nothing,
+        // or a slot of another shape, would read as a guard and guard nothing,
+        // so it is an error rather than a warning.
+        List<string> staleVfuncGuards = [];
+        foreach (string key in overlays.VfuncGuardKeys)
+        {
+            if (!consumedVfuncGuards.Contains(key))
+            {
+                staleVfuncGuards.Add(key);
+            }
+        }
+
+        staleVfuncGuards.Sort(StringComparer.Ordinal);
+        foreach (string key in staleVfuncGuards)
+        {
+            diagnostics.Error(
+                "GEN0067",
+                $"The vfunc guard '{key}' names no slot of a subclassable class whose trampoline stores an out; "
+                + "the entry is stale.");
+        }
+
         // The wrapper of a lent opaque record forgets its pointer when the call
         // returns, and that is a decision about the record: it is taken while
         // the record is written out, long before the slots that lend it are
@@ -688,7 +712,8 @@ internal static class GenerationPipeline
             shared.ConsumedSiblingArguments,
             shared.LentOpaqueRecords,
             shared.ConsumedSkips,
-            shared.ConsumedNonNegativeOuts);
+            shared.ConsumedNonNegativeOuts,
+            shared.ConsumedVfuncGuards);
 
         SurfaceBuilder surfaces = new(
             planner,
@@ -845,6 +870,10 @@ internal static class GenerationPipeline
     /// The keys of the non negative out entries the run has matched, shared
     /// for the same reason.
     /// </param>
+    /// <param name="ConsumedVfuncGuards">
+    /// The keys of the vfunc guard entries the run has emitted into a
+    /// trampoline that stores an out, shared for the same reason.
+    /// </param>
     /// <param name="LentOpaqueRecords">
     /// The gir names of the opaque records the run has seen a slot lent, shared
     /// for the same reason.
@@ -882,6 +911,7 @@ internal static class GenerationPipeline
         HashSet<string> ConsumedDocStrips,
         HashSet<string> ConsumedSiblingArguments,
         HashSet<string> ConsumedNonNegativeOuts,
+        HashSet<string> ConsumedVfuncGuards,
         HashSet<string> LentOpaqueRecords,
         HashSet<string> ConsumedSkips,
         SubclassModel Subclasses,

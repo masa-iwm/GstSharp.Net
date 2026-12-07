@@ -1669,6 +1669,15 @@ internal sealed class VfuncEmitter
         writer.WriteLine();
         writer.WriteLine("try");
         writer.OpenBlock();
+
+        // The statements of a vfuncGuards entry are written out verbatim, the
+        // way preconditions are: the first run before the override inside the
+        // try, so that one that throws is reported by the trap of the slot.
+        foreach (string statement in plan.GuardBefore)
+        {
+            writer.WriteLine(statement);
+        }
+
         if (plan.Return.IsVoid)
         {
             writer.WriteLine(invocation + ";");
@@ -1714,6 +1723,16 @@ internal sealed class VfuncEmitter
             writer.WriteLine();
         }
 
+        // The other half of a vfuncGuards entry runs once the override has
+        // answered and the non negative guards have passed, before the out
+        // stores below, so a statement that throws leaves those outs as the
+        // caller preset them; an inout hand over value is already written
+        // back above.
+        foreach (string statement in plan.GuardAfter)
+        {
+            writer.WriteLine(statement);
+        }
+
         bool handles = false;
         foreach (VfuncArgument argument in produced)
         {
@@ -1735,6 +1754,14 @@ internal sealed class VfuncEmitter
                 : null;
 
         bool guarded = guard is not null;
+
+        // The guarded write back opens with a blank line of its own, so the
+        // one that closes the after statements is only written without it.
+        if (plan.GuardAfter.Count > 0 && !guarded)
+        {
+            writer.WriteLine();
+        }
+
         if (guarded)
         {
             writer.WriteLine();

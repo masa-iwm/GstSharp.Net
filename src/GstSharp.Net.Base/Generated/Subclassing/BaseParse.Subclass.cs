@@ -333,7 +333,10 @@ public unsafe partial class BaseParse
     /// finished frame, and from 1.28.9 on it asserts on one whatever the answer
     /// (gstbaseparse.c:2337 at 1.28.9), so the binding reports an InvalidOperationException
     /// through the exception trap, leaves the skip size at zero and answers FlowReturn.Error in
-    /// place of what the override answered.</para>
+    /// place of what the override answered. A positive skipsize in a call in which FinishFrame
+    /// consumed input is refused the same way: the base class asserts on the pair on every
+    /// version (gstbaseparse.c:2335), so finish the frame with a skip size of zero and answer
+    /// the skip in the next call - the base class comes back at once while input is left.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -537,7 +540,10 @@ public unsafe partial class BaseParse
     /// finished frame, and from 1.28.9 on it asserts on one whatever the answer
     /// (gstbaseparse.c:2337 at 1.28.9), so the binding reports an InvalidOperationException
     /// through the exception trap, leaves the skip size at zero and answers FlowReturn.Error in
-    /// place of what the override answered.</para>
+    /// place of what the override answered. A positive skipsize in a call in which FinishFrame
+    /// consumed input is refused the same way: the base class asserts on the pair on every
+    /// version (gstbaseparse.c:2335), so finish the frame with a skip size of zero and answer
+    /// the skip in the next call - the base class comes back at once while input is left.</para>
     /// </remarks>
     /// <param name="frame">
     /// The <c>frame</c> argument.
@@ -967,12 +973,15 @@ public unsafe partial class BaseParse
 
             try
             {
+                managed.ResetFinishedFrames();
                 Gst.FlowReturn result = managed.OnHandleFrame(frameValue!, out skipsizeValue);
                 if (skipsizeValue < 0)
                 {
                     throw new InvalidOperationException(
                         "OnHandleFrame answered a negative skipsize, which handle_frame does not allow.");
                 }
+
+                managed.ThrowIfSkipFollowsFinish(skipsizeValue);
 
                 *skipsize = skipsizeValue;
                 return (int)(result);

@@ -290,4 +290,19 @@ internal sealed class VirtualMethodPlan
     /// <c>vfuncDocNotes</c>.
     /// </summary>
     internal string? DocNote { get; init; }
+
+    /// <summary>
+    /// Gets the statements the trampoline runs first thing inside its try,
+    /// before the override is invoked. Named by the overlay key
+    /// <c>vfuncGuards</c>; empty for a slot whose trampoline stores no out.
+    /// </summary>
+    internal IReadOnlyList<string> GuardBefore { get; init; } = [];
+
+    /// <summary>
+    /// Gets the statements the trampoline runs once the override has answered
+    /// and the non negative guards have passed, before any out is stored. Named
+    /// by the overlay key <c>vfuncGuards</c>; empty for a slot whose trampoline
+    /// stores no out.
+    /// </summary>
+    internal IReadOnlyList<string> GuardAfter { get; init; } = [];
 }

@@ -1932,8 +1932,9 @@ six declares a slot: what an effect overrides belongs to `GES.TrackElement`, to
   and `AudioSrc.OnRead` the whole range of its unsigned answer, both of which
   the thread of the ring buffer reads as the error it is, while a zero would
   make it ask for the same block again.
-* **A parser's skip size is never negative.** `BaseParse.OnHandleFrame`
-  answers how many bytes to skip through `skipsize`: zero for "nothing to
+* **A parser's skip size is never negative, and never follows a finished frame.**
+  `BaseParse.OnHandleFrame` answers how many bytes to skip through
+  `skipsize`: zero for "nothing to
   skip", which together with no finished frame asks for more data, and a
   positive count to drop that many bytes and resynchronise. A negative value
   has no meaning: before GStreamer 1.28.9 one that comes with `FlowReturn.Ok`
@@ -1945,10 +1946,22 @@ six declares a slot: what an effect overrides belongs to `GES.TrackElement`, to
   `InvalidOperationException` through the exception trap, leaves the skip size
   at the zero the base class preset and answers `FlowReturn.Error` in place of
   whatever the override answered, so the stream fails with an error on the
-  bus. Finishing a frame and skipping in the same call is a separate mistake
-  the binding does not catch: the base class asserts on it on every version
-  (`gstbaseparse.c:2335` at 1.28), so answer a skip size of zero whenever
-  `FinishFrame` consumed input.
+  bus. Finishing a frame and skipping in the same call is refused the same
+  way. The base class does one or the other per call and asserts on both on
+  every version (`gstbaseparse.c:2335` at 1.28), whatever the override
+  answered. What it compares is a private count of the input `FinishFrame`
+  consumed since the call began, so the binding keeps that count's shadow: a
+  `FinishFrame` with a size above zero marks the call, and a positive
+  `skipsize` out of a marked call is reported as an
+  `InvalidOperationException`, the skip size stays at zero and the slot
+  answers `FlowReturn.Error`. The frames finished in that call have already
+  gone downstream and their input stays consumed; only the skip is lost, with
+  the stream. To do both, finish with a skip size of zero and answer the skip
+  in the next call - the base class comes back at once while input is left -
+  or skip first and finish afterwards. One case is refused that C would let
+  through: a `FinishFrame` asking for more than the parser holds fails with a
+  critical and consumes nothing, yet marks the call, because the binding
+  cannot see why the call failed.
 * **Three shapes that crashed the editing services are refused before the
   call.** A `null` asset id for a `GESEffect` or a `GESEffectClip` type throws
   `ArgumentException` out of `GES.Asset.Request`, `GES.Asset.RequestAsync` and

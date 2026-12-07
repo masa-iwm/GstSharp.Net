@@ -210,6 +210,48 @@ internal sealed class Precondition
 }
 
 /// <summary>
+/// The statements the trampoline of a slot runs around the override: the
+/// trampoline counterpart of <see cref="Precondition"/>.
+/// </summary>
+/// <remarks>
+/// The generator does not read the statements either: it writes them out
+/// verbatim, <see cref="Before"/> first thing inside the <c>try</c> of the
+/// trampoline and <see cref="After"/> once the override has answered and the non
+/// negative guards have passed, before any out is stored; an inout hand over
+/// value is already written back by then. A statement reaches the wrapper as
+/// <c>managed</c> and the answer of an out parameter <c>p</c> as the local
+/// <c>pValue</c>; the helper it calls is hand written in the <c>Custom/</c>
+/// partial of the class, so the compiler reports one that names nothing. A
+/// member other than these two and <c>$comment</c> is refused while the
+/// overlays load, so a misspelt one is not silently ignored.
+/// </remarks>
+internal sealed class VfuncGuard
+{
+    /// <summary>Gets or sets the C lines the entry rests on.</summary>
+    [JsonPropertyName("$comment")]
+    public string? Comment { get; set; }
+
+    /// <summary>
+    /// Gets or sets the members no property above or below names, which the
+    /// overlays refuse while they load.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    /// <summary>
+    /// Gets or sets the statements written before the override is invoked. The
+    /// list may be absent; no element of it may be blank.
+    /// </summary>
+    public List<string>? Before { get; set; }
+
+    /// <summary>
+    /// Gets or sets the statements written after the override has answered. The
+    /// list may not be empty, and no element of it may be blank.
+    /// </summary>
+    public List<string>? After { get; set; }
+}
+
+/// <summary>
 /// One exact substring of the gir documentation of a type, and the text that
 /// stands in its place in the generated documentation.
 /// </summary>
@@ -681,6 +723,17 @@ internal sealed class PlatformSupport
 /// its failure value. An entry that cites nothing is refused while the overlays
 /// load; one that names no gint or gint64 out of a slot is GEN0066, an
 /// error.</description></item>
+/// <item><description><c>vfuncGuards</c>: a slot, keyed like
+/// <c>vfuncDefaults</c>, mapped onto C# statements its trampoline runs around
+/// the override: <c>before</c> first thing inside the try, <c>after</c> once
+/// the override answered and the non negative guards passed, before any out is
+/// stored; an inout hand over value is already written back by then. They are
+/// written out verbatim, reach the wrapper as <c>managed</c> and the answer of
+/// an out <c>p</c> as <c>pValue</c>, and call helpers hand written in
+/// <c>Custom/</c>. An entry without an after statement, with a blank one or
+/// with a member other than <c>before</c>, <c>after</c> and <c>$comment</c> is
+/// refused while the overlays load; one that names no slot whose trampoline
+/// stores an out is GEN0067, an error.</description></item>
 /// <item><description><c>docStrip</c>: <c>c:identifier</c> of a callable mapped
 /// onto the substrings taken out of its gir documentation before it is split
 /// into paragraphs. It is the one overlay that removes upstream text rather
@@ -734,6 +787,7 @@ internal sealed class Overlays
     private readonly HashSet<string> _vfuncFloatingReturns;
     private readonly HashSet<string> _vfuncSiblingArguments;
     private readonly Dictionary<string, string> _vfuncNonNegativeOuts;
+    private readonly Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> _vfuncGuards;
     private readonly HashSet<string> _lentOpaqueRecords;
     private readonly Dictionary<string, string> _vfuncFailureValues;
     private readonly Dictionary<string, string> _instanceKeyedCallbacks;
@@ -767,6 +821,7 @@ internal sealed class Overlays
         HashSet<string> vfuncFloatingReturns,
         HashSet<string> vfuncSiblingArguments,
         Dictionary<string, string> vfuncNonNegativeOuts,
+        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> vfuncGuards,
         HashSet<string> lentOpaqueRecords,
         Dictionary<string, string> vfuncFailureValues,
         Dictionary<string, string> instanceKeyedCallbacks,
@@ -799,6 +854,7 @@ internal sealed class Overlays
         _vfuncFloatingReturns = vfuncFloatingReturns;
         _vfuncSiblingArguments = vfuncSiblingArguments;
         _vfuncNonNegativeOuts = vfuncNonNegativeOuts;
+        _vfuncGuards = vfuncGuards;
         _lentOpaqueRecords = lentOpaqueRecords;
         _vfuncFailureValues = vfuncFailureValues;
         _instanceKeyedCallbacks = instanceKeyedCallbacks;
@@ -834,6 +890,7 @@ internal sealed class Overlays
         new HashSet<string>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
+        new Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)>(StringComparer.Ordinal),
         new HashSet<string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
         new Dictionary<string, string>(StringComparer.Ordinal),
@@ -940,6 +997,12 @@ internal sealed class Overlays
     /// the ones no gint or gint64 out of a slot consumed.
     /// </summary>
     internal IReadOnlyCollection<string> VfuncNonNegativeOutKeys => _vfuncNonNegativeOuts.Keys;
+
+    /// <summary>
+    /// Gets every <c>vfuncGuards</c> key, so that the run can report the ones
+    /// no slot whose trampoline stores an out consumed.
+    /// </summary>
+    internal IReadOnlyCollection<string> VfuncGuardKeys => _vfuncGuards.Keys;
 
     /// <summary>Gets the opaque records that a virtual method is lent one of.</summary>
     internal IReadOnlyCollection<string> LentOpaqueRecordKeys => _lentOpaqueRecords;
@@ -1115,6 +1178,45 @@ internal sealed class Overlays
             }
 
             vfuncNonNegativeOuts[entry.Key] = entry.Value;
+        }
+
+        Dictionary<string, (IReadOnlyList<string> Before, IReadOnlyList<string> After)> vfuncGuards =
+            new(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, VfuncGuard> entry in fixups.VfuncGuards ?? [])
+        {
+            // A misspelt member - "befor" - would otherwise drop its statements
+            // without a word.
+            if (entry.Value.Unknown is { Count: > 0 } unknown)
+            {
+                throw new InvalidDataException(
+                    $"The vfunc guard entry '{entry.Key}' declares the unknown member "
+                    + $"'{unknown.Keys.Order(StringComparer.Ordinal).First()}'; "
+                    + "an entry declares 'before', 'after' and '$comment' only.");
+            }
+
+            // The after statements are the guard: an entry without one would
+            // read as a guard and guard nothing, and the stale key report would
+            // stay silent about it, because the slot consumes the key.
+            if (entry.Value.After is not { Count: > 0 } after)
+            {
+                throw new InvalidDataException(
+                    $"The vfunc guard entry '{entry.Key}' declares no after statements; "
+                    + "a guard without one guards nothing.");
+            }
+
+            List<string> before = entry.Value.Before ?? [];
+
+            // A blank element writes an empty line and guards nothing; a null
+            // one would fail in the writer without naming the key.
+            if (before.Any(static statement => string.IsNullOrWhiteSpace(statement))
+                || after.Any(static statement => string.IsNullOrWhiteSpace(statement)))
+            {
+                throw new InvalidDataException(
+                    $"The vfunc guard entry '{entry.Key}' declares a blank statement; "
+                    + "a guard without a statement guards nothing.");
+            }
+
+            vfuncGuards[entry.Key] = ([.. before], [.. after]);
         }
 
         HashSet<string> lentOpaqueRecords = new(StringComparer.Ordinal);
@@ -1319,6 +1421,7 @@ internal sealed class Overlays
             vfuncFloatingReturns,
             vfuncSiblingArguments,
             vfuncNonNegativeOuts,
+            vfuncGuards,
             lentOpaqueRecords,
             vfuncFailureValues,
             instanceKeyedCallbacks,
@@ -1521,6 +1624,31 @@ internal sealed class Overlays
     /// <returns><see langword="true"/> when the parameter is listed.</returns>
     internal bool IsNonNegativeOut(string key) => _vfuncNonNegativeOuts.ContainsKey(key);
 
+    /// <summary>
+    /// Looks up the statements the trampoline of a slot runs around the
+    /// override.
+    /// </summary>
+    /// <param name="key">The slot, as <c>GstBase.BaseParse::handle_frame</c>.</param>
+    /// <param name="before">Receives the statements written before the override is invoked.</param>
+    /// <param name="after">Receives the statements written once the override answered.</param>
+    /// <returns>Whether the slot carries a guard.</returns>
+    internal bool TryGetVfuncGuard(
+        string key,
+        [NotNullWhen(true)] out IReadOnlyList<string>? before,
+        [NotNullWhen(true)] out IReadOnlyList<string>? after)
+    {
+        if (_vfuncGuards.TryGetValue(key, out (IReadOnlyList<string> Before, IReadOnlyList<string> After) guard))
+        {
+            before = guard.Before;
+            after = guard.After;
+            return true;
+        }
+
+        before = null;
+        after = null;
+        return false;
+    }
+
     /// <summary>Tests whether an opaque record is one a virtual method is lent.</summary>
     /// <param name="qualifiedName">The record, as <c>GstVideo.VideoFrame</c>.</param>
     /// <returns><see langword="true"/> when the record is listed.</returns>
@@ -1715,6 +1843,8 @@ internal sealed class Overlays
         public List<string>? VfuncSiblingArguments { get; set; }
 
         public Dictionary<string, string>? VfuncNonNegativeOuts { get; set; }
+
+        public Dictionary<string, VfuncGuard>? VfuncGuards { get; set; }
 
         public List<string>? LentOpaqueRecords { get; set; }
 

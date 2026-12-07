@@ -314,10 +314,10 @@ the `$comment` that it did — the generator cannot.
 ## The overlay keys of the subclassing surface
 
 `girs/overlays/fixups.json` steers what a subclassable class emits through
-eleven keys, each documented by a `$comment-` entry beside it. `subclassable`
+twelve keys, each documented by a `$comment-` entry beside it. `subclassable`
 is the allowlist itself: a class named there gets a class struct mirror, one
 `OnX` member per bindable slot and a registration, and its whole parent chain
-gets mirrors as well. The other ten address a single slot, keyed
+gets mirrors as well. The other eleven address a single slot, keyed
 `Ns.Class::vfunc`, or a single parameter of one, keyed
 `Ns.Class::vfunc#param`:
 
@@ -365,6 +365,19 @@ gets mirrors as well. The other ten address a single slot, keyed
   preset and the slot answers its failure value. An entry that cites nothing
   is refused while the overlays load, and one that names no `gint` or
   `gint64` out of a slot is `GEN0066`, an error.
+* `vfuncGuards` — C# statements the trampoline of a slot runs around the
+  override, keyed `Ns.Class::vfunc`: `before` first thing inside its `try`,
+  `after` once the override answered and the non-negative guards passed,
+  before any out is stored; an inout hand-over value is already written
+  back by then. It is the trampoline counterpart of `preconditions`: the
+  statements are written out verbatim, reach the wrapper as `managed` and
+  the answer of an out `p` as `pValue`, and call helpers hand written in
+  the `Custom/` partial of the class. One that throws is reported through
+  the exception trap and the slot answers its failure value. An entry
+  without an `after` statement, with a blank one or with a member other
+  than `before`, `after` and `$comment` is refused while the overlays load,
+  and one that names no slot whose trampoline stores an out is `GEN0067`,
+  an error.
 
 One more key addresses a record rather than a slot:
 
@@ -434,7 +447,9 @@ The remaining keys address a callback type and a member rather than a slot:
   the C answers with a crash or with a critical. The helper each one calls is
   hand written in the `Custom/` partial of the type, so the compiler reports a
   statement that names nothing; an entry that names no rendered callable is
-  reported as `GEN0049`.
+  reported as `GEN0049`. One entry refuses nothing and records instead:
+  `gst_base_parse_finish_frame` notes that a parser consumed input, for the
+  `vfuncGuards` entry of its `handle_frame` slot.
 * `handOverRefusals` — the callables that refuse what they are handed instead
   of taking it, keyed by `c:identifier`, with the C lines the reading rests on
   as the value. The generated body releases the reference minted for every
@@ -493,7 +508,9 @@ entry says which call site does that and what the override owes it. A
 instance is `GEN0059`, an error too: the mode mints a reference and sets a flag
 on the handle, and neither means anything for another shape of answer. A
 `vfuncNonNegativeOuts` entry that names no `gint` or `gint64` out of a slot
-is `GEN0066`, an error: it would read as a guard and guard nothing.
+is `GEN0066`, an error: it would read as a guard and guard nothing. A
+`vfuncGuards` entry that names no slot whose trampoline stores an out is
+`GEN0067`, an error for the same reason.
 
 Never bump a number you cannot account for. Census drift that nobody asked for
 is a bug in the change — typically an accidental skip: an overlay entry that

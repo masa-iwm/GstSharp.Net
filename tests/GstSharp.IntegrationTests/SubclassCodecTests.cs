@@ -170,6 +170,128 @@ public sealed unsafe class SubclassCodecTests
     }
 
     /// <summary>
+    /// A managed parser that finishes a frame and answers a positive skip size
+    /// in the same call is refused by the trampoline: the base class asserts on
+    /// that pair (<c>gstbaseparse.c:2335</c>), so the exception is reported
+    /// through the trap, the skip size stays at the zero the base class preset
+    /// and the slot answers <see cref="FlowReturn.Error"/> whatever the override
+    /// answered, and the stream fails with an error rather than aborting the
+    /// process.
+    /// </summary>
+    /// <param name="answer">The flow return the override answers beside the skip size.</param>
+    [Theory]
+    [InlineData(FlowReturn.Ok)]
+    [InlineData(FlowReturn.Error)]
+    public void ASkipAfterAFinishedFrameIsRefusedAndFailsTheStream(FlowReturn answer)
+    {
+        const string Refusal =
+            "OnHandleFrame answered a positive skipsize after FinishFrame consumed input, which handle_frame does not allow.";
+
+        using Pipeline pipeline = Pipeline.New("skip-after-finish-parser");
+        using ProbeSkipAfterFinishParse parser = new() { Answer = answer };
+        using ProbeAnySink sink = new();
+        Element source = ElementFactory.Make("audiotestsrc", "skip-after-finish-source")
+            ?? throw new InvalidOperationException("audiotestsrc is part of the base plugins.");
+
+        source.SetProperty("num-buffers", 40);
+        Assert.True(pipeline.AddMany(source, parser, sink));
+        Assert.True(source.Link(parser));
+        Assert.True(parser.Link(sink));
+
+        List<Exception> reported = [];
+        void OnReported(Exception exception)
+        {
+            lock (reported)
+            {
+                reported.Add(exception);
+            }
+        }
+
+        ExceptionTrap.UnhandledException += OnReported;
+        try
+        {
+            Bus bus = pipeline.GetBus();
+            Assert.NotEqual(StateChangeReturn.Failure, pipeline.SetState(State.Playing));
+
+            // Error only, as for the negative skip size. Were the guard lost,
+            // the base class would assert on the pair and abort the test host
+            // on every assert-enabled version.
+            using (Message? message = BusPump.WaitFor(bus, MessageType.Error, BusTimeout))
+            {
+                Assert.NotNull(message);
+            }
+
+            // The drain the EOS after the flow error triggers calls the slot
+            // again on the streaming thread; NULL joins it before anything is
+            // read below.
+            _ = pipeline.SetState(State.Null);
+        }
+        finally
+        {
+            _ = pipeline.SetState(State.Null);
+            ExceptionTrap.UnhandledException -= OnReported;
+        }
+
+        int calls = parser.Calls;
+        int conflicts = parser.Conflicts;
+        int refusals;
+        lock (reported)
+        {
+            // The trap is process wide, so only the refusals of this parser
+            // are counted.
+            refusals = reported.Count(static exception =>
+                exception is InvalidOperationException
+                && string.Equals(exception.Message, Refusal, StringComparison.Ordinal));
+        }
+
+        // Logged, not asserted: unlike the negative skip size, the frame the
+        // refused call finished is already downstream when the refusal happens.
+        _output.WriteLine(
+            FormattableString.Invariant($"skip after finish ({answer}): calls={calls}, conflicts={conflicts}, ")
+            + FormattableString.Invariant($"refusals={refusals}, rendered={sink.Rendered}"));
+
+        // Bounded: the base class left its loop on the flow error.
+        Assert.InRange(calls, 1, 8);
+        Assert.True(conflicts >= 1);
+
+        // Every call that finished and skipped was refused exactly once.
+        Assert.Equal(conflicts, refusals);
+    }
+
+    /// <summary>
+    /// Finishing a frame with a skip size of zero and answering the skip on its
+    /// own in the next call is what the base class allows, and the binding lets
+    /// it through: the flag a finished frame sets is cleared when the next call
+    /// begins, so the skip that follows a finished frame is not refused.
+    /// </summary>
+    [Fact]
+    public void SkippingAndFinishingInSeparateCallsStillWorks()
+    {
+        using Pipeline pipeline = Pipeline.New("skip-and-finish-parser");
+        using ProbeSkipAfterFinishParse parser = new() { Alternate = true };
+        using ProbeAnySink sink = new();
+        Element source = ElementFactory.Make("audiotestsrc", "skip-and-finish-source")
+            ?? throw new InvalidOperationException("audiotestsrc is part of the base plugins.");
+
+        source.SetProperty("num-buffers", 40);
+        Assert.True(pipeline.AddMany(source, parser, sink));
+        Assert.True(source.Link(parser));
+        Assert.True(parser.Link(sink));
+
+        // Reaching EOS without a bus error and with nothing reported through
+        // the trap covers both refusal messages.
+        TrapWatch.NothingIsReported(() => BusPump.RunToEos(pipeline, BusTimeout, _output));
+
+        _output.WriteLine(
+            FormattableString.Invariant($"skip and finish: calls={parser.Calls}, finished={parser.Finished}, ")
+            + FormattableString.Invariant($"skips={parser.Skips}, rendered={sink.Rendered}"));
+
+        Assert.True(parser.Finished >= 2);
+        Assert.True(parser.Skips >= 1);
+        Assert.True(sink.Rendered >= 1);
+    }
+
+    /// <summary>
     /// A managed audio encoder is given a valid audio info to negotiate with,
     /// answers one buffer per block of samples, and is asked for a drain with
     /// no buffer when the stream ends.
