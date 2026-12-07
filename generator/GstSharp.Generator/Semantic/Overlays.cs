@@ -333,8 +333,9 @@ internal sealed class FieldSkip
 /// <para>
 /// <c>lockRemark</c> is optional too, and replaces the clause of the remark
 /// that says managed code cannot take the lock, for a field where that is not
-/// true: the remark keeps the window, and the clause says instead why a read
-/// outside it is still not consistent.
+/// true, or where one word of the field can change even inside the window:
+/// the remark keeps the window, and the clause says which write the locks of
+/// the window do not cover.
 /// </para>
 /// </remarks>
 internal sealed class InstanceField

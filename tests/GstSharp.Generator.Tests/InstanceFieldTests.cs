@@ -43,26 +43,55 @@ public sealed class InstanceFieldTests
         Assert.Contains("System.GC.KeepAlive(this);", source, StringComparison.Ordinal);
     }
 
+    private const string DecoderLock =
+        "the STREAM_LOCK of the decoder, a recursive mutex of its own, and OBJECT_LOCK for the flags of an instant "
+        + "rate change";
+
+    private const string DecoderLockRemark =
+        ", which managed code cannot take (an instant rate change rewrites the instant rate bits of <c>flags</c> in "
+        + "two statements under OBJECT_LOCK alone, so even inside the overrides that one word may be read between "
+        + "them, while every other field is consistent there),";
+
     [Theory]
     [InlineData(
         "BaseSink.cs",
         "STREAM_LOCK, PREROLL_LOCK, both, or in pull mode neither, depending on the path",
         "<see cref=\"OnRender\"/> or <see cref=\"OnPreroll\"/>",
         ", and no single lock covers every write (a FLUSH_STOP reset and the pull-mode seek and loop bypass "
-        + "PREROLL_LOCK, an instant rate change bypasses STREAM_LOCK, and a pull-mode duration query rewrites "
-        + "<c>duration</c>, one aligned 64-bit word, under neither lock),")]
+        + "PREROLL_LOCK, an instant rate change bypasses STREAM_LOCK, and in pull mode a duration query, or a position "
+        + "query in percent format, rewrites <c>duration</c>, one aligned 64-bit word, under neither lock),")]
     [InlineData("BaseSrc.cs", "STREAM_LOCK and OBJECT_LOCK", "<see cref=\"OnCreate\"/> or <see cref=\"OnFill\"/>", null)]
     [InlineData("BaseTransform.cs", "STREAM_LOCK", "<see cref=\"OnTransform\"/> or <see cref=\"OnTransformIp\"/>", null)]
     [InlineData("BaseParse.cs", "STREAM_LOCK", "<see cref=\"OnHandleFrame\"/>", null)]
-    public void TheRemarkNamesTheLockAndTheWindow(string fileName, string @lock, string window, string? lockRemark)
+    [InlineData(
+        "AudioDecoder.cs",
+        DecoderLock,
+        "<see cref=\"OnHandleFrame\"/> or <see cref=\"OnParse\"/>",
+        DecoderLockRemark,
+        "GstSharp.Net.Audio")]
+    [InlineData(
+        "VideoDecoder.cs",
+        DecoderLock,
+        "<see cref=\"OnHandleFrame\"/> or <see cref=\"OnParse\"/>",
+        DecoderLockRemark,
+        "GstSharp.Net.Video")]
+    public void TheRemarkNamesTheLockAndTheWindow(
+        string fileName,
+        string @lock,
+        string window,
+        string? lockRemark,
+        string project = "GstSharp.Net.Base")
     {
-        string source = Source(fileName);
+        string source = Source(fileName, project);
 
         // The sentence is wrapped, because the lock is free text of an overlay
         // entry: what the file carries is the words of it, in order, with a
         // documentation prefix wherever the wrap broke the line. An entry that
         // states a 'lockRemark' prints it in place of the clause that says
-        // managed code cannot take the lock, and only that entry does.
+        // managed code cannot take the lock. A remark for a lock managed code
+        // can take after all drops the clause, and only that entry does; a
+        // remark naming the one word a write can change inside the window (the
+        // decoders' instant rate flags) restates it.
         string wrapped = string.Join(
             " ",
             ("The library rewrites the field under " + @lock + (lockRemark ?? ", which managed code cannot take,")
@@ -77,7 +106,9 @@ public sealed class InstanceFieldTests
                 .SelectMany(static line => line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries)));
 
         Assert.Contains(wrapped, written, StringComparison.Ordinal);
-        Assert.Equal(lockRemark is null, written.Contains("which managed code cannot take", StringComparison.Ordinal));
+        Assert.Equal(
+            lockRemark is null || lockRemark.Contains("which managed code cannot take", StringComparison.Ordinal),
+            written.Contains("which managed code cannot take", StringComparison.Ordinal));
         Assert.Contains("/// " + window + ".\n", source, StringComparison.Ordinal);
 
         // No line of the remark is wider than an editor of this repository

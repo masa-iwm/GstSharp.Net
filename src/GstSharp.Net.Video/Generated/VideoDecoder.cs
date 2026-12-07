@@ -1376,8 +1376,10 @@ public abstract unsafe partial class VideoDecoder : Gst.Element
     /// <para>
     /// The library rewrites the field under the STREAM_LOCK of the decoder, a recursive mutex
     /// of its own, and OBJECT_LOCK for the flags of an instant rate change, which managed code
-    /// cannot take, so the copy is only guaranteed consistent when it is read on the streaming
-    /// thread, inside
+    /// cannot take (an instant rate change rewrites the instant rate bits of <c>flags</c> in
+    /// two statements under OBJECT_LOCK alone, so even inside the overrides that one word may
+    /// be read between them, while every other field is consistent there), so the copy is only
+    /// guaranteed consistent when it is read on the streaming thread, inside
     /// <see cref="OnHandleFrame"/> or <see cref="OnParse"/>.
     /// A read from any other thread may mix the fields of two segments; it is never
     /// unsafe, because the structure is flat and owns no pointer.

@@ -1067,32 +1067,35 @@ base classes keep a field an override legitimately wants to read, and the
 generator exposes two shapes of them today: the `GstSegment` of `BaseSink`,
 `BaseSrc`, `BaseTransform` and `BaseParse`, as `GetSegment()`, and the pair of
 them that `AudioDecoder`, `AudioEncoder`, `VideoDecoder` and `VideoEncoder`
-keep, as `GetInputSegment()` and `GetOutputSegment()`. Each method answers a copy
-the caller disposes and takes no lock, which is what makes *where* it is called
-the whole contract. The base class holds the locks its own writers take, save
-two, around the overrides that may read the field: the pad holds `STREAM_LOCK`
-around a chain, a getrange and a serialized event, and `BaseSink` holds
-`PREROLL_LOCK` for the whole of its chain function, which is the lock an instant
-rate change takes to rewrite the segment from the thread that sent the event
-(`gstbasesink.c:4500-4562`). The four codec classes hold a `STREAM_LOCK` of
-their own, a `GRecMutex` the class carries, around the frame slots for the same
-reason. The two writes no lock covers while an override can run are a pull-mode
-duration query, which rewrites the `duration` of the `BaseSink` segment from
-whichever thread sends it (`gstbasesink.c:5410`), and an instant rate change on
-the two decoders, which rewrites the `flags` of the input segment under
-`OBJECT_LOCK` alone (`gstaudiodecoder.c:2479-2481`,
-`gstvideodecoder.c:1618-1620`); each is one word, so a copy holds the old value
-or the new one and never a mix. So the read is consistent inside one of those
-overrides: `OnRender` or `OnPreroll`, `OnCreate` or `OnFill`, `OnTransform` or
-`OnTransformIp`, `OnHandleFrame`, and `OnParse` on the two decoders. Consistent
-is not the same as current for the output segment of a codec class: the base
-class writes it only as it pushes the queued segment event downstream, so the
-first `OnHandleFrame` after a new segment reads the previous value.
-[`docs/ownership.md`](ownership.md) cites the four writers, and the two places a
-segment event leaves the input segment untouched as well. Called from anywhere
-else — a property setter, a bus handler, a thread of the subclass's own — it
-still answers a segment and is still memory safe, but the segment may mix the
-fields of two: `GstSegment` is flat and owns no pointer, so a racing rewrite
+keep, as `GetInputSegment()` and `GetOutputSegment()`. Each method answers a
+copy the caller disposes and takes no lock, which is what makes *where* it is
+called the whole contract. The base class holds the locks its own writers take,
+save two, around the overrides that may read the field: the pad holds
+`STREAM_LOCK` around a chain, a getrange and a serialized event, and `BaseSink`
+holds `PREROLL_LOCK` for the whole of its chain function, which is the lock an
+instant rate change takes to rewrite the segment from the thread that sent the
+event (`gstbasesink.c:4500-4562`). The four codec classes hold a `STREAM_LOCK`
+of their own, a `GRecMutex` the class carries, around the frame slots for the
+same reason. The two writes no lock covers while an override can run are a
+duration query, or a position query in percent format, on a `BaseSink` in pull
+mode, which rewrites the `duration` of its segment from whichever thread sends
+it (`gstbasesink.c:5410`), and an instant rate change on the two decoders, which
+rewrites the `flags` of the input segment under `OBJECT_LOCK` alone
+(`gstaudiodecoder.c:2479-2481`, `gstvideodecoder.c:1618-1620`); each is one
+word, so a copy never holds a torn value: it holds the old value or the new one,
+or, for `flags`, which two statements rewrite (`&=` then `|=`), the old value
+with the instant rate bits cleared between them. So inside one of those
+overrides — `OnRender` or `OnPreroll`, `OnCreate` or `OnFill`, `OnTransform` or
+`OnTransformIp`, `OnHandleFrame`, and `OnParse` on the two decoders — the read
+is consistent in every field save those two words, and neither of them is ever
+torn. Consistent is not the same as current for the output segment of a codec
+class: the base class writes it only as it pushes the queued segment event
+downstream, so the first `OnHandleFrame` after a new segment reads the previous
+value. [`docs/ownership.md`](ownership.md) cites the four writers, and the two
+places a segment event leaves the input segment untouched as well. Called from
+anywhere else — a property setter, a bus handler, a thread of the subclass's own
+— it still answers a segment and is still memory safe, but the segment may mix
+the fields of two: `GstSegment` is flat and owns no pointer, so a racing rewrite
 tears the value and nothing else. An override must not reach for a lock instead;
 see item 8 of [`docs/modules.md`](modules.md) and
 `## Fields the library rewrites` in [`docs/ownership.md`](ownership.md).

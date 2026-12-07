@@ -710,14 +710,18 @@ for the whole of the chain function `OnRender` and `OnPreroll` run inside. Two:
 the same kind of event rewrites the `flags` of `AudioDecoder.input_segment` and
 `VideoDecoder.input_segment` from the sending thread under `OBJECT_LOCK` alone
 (`gstaudiodecoder.c:2479-2481`, `gstvideodecoder.c:1618-1620`); `flags` is one
-32 bit word, so a copy holds the old value or the new one and never a mix, and
-the in tree C decoders read it on the same terms. Three: in pull mode a duration
-query rewrites the `duration` of `GstBaseSink.segment` from whichever thread
+32 bit word that two statements rewrite, `&=` then `|=`, so a copy holds the old
+value, the new one, or the old one with the instant rate bits cleared between
+the two, never a torn word, and the in tree C decoders read it on the same
+terms. Three: in pull mode a duration query, or a position query in percent
+format, rewrites the `duration` of `GstBaseSink.segment` from whichever thread
 sends it, under neither lock (`gstbasesink.c:5410`, reached from the element
-query at `:5468` and `:5487-5499`), while the pull loop may be rendering;
-`duration` is one aligned 64 bit word, so the same argument holds. Pull
-activation writes the segment under neither lock as well (`:4908`, `:4918`), but
-before the task that renders starts, so no override can be reading it.
+query at `:5468` and `:5487-5499`, and from a position query on the sink pad,
+which `:5642` hands to the same function, at `:5468` alone), while the pull loop
+may be rendering; `duration` is one aligned 64 bit word that one statement
+writes, so a copy holds the old duration or the new one. Pull activation writes
+the segment under neither lock as well (`:4908`, `:4918`), but before the task
+that renders starts, so no override can be reading it.
 Outside it the read is still memory safe and still answers a segment: a
 `GstSegment` is 120 flat bytes and owns no pointer, so the worst a racing
 rewrite can produce is a value that mixes the fields of two segments. That is

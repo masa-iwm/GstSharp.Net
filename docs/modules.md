@@ -430,7 +430,9 @@ asserts the crossing the hierarchy makes possible: the same source handed to
    structure it belongs to switched from a private marker to a protected one,
    and the optional `lockRemark` for a field whose lock managed code can take
    after all (`GstBaseSink.segment`: `BaseSink.PrerollLock()` takes
-   `PREROLL_LOCK`); it replaces the clause that says the lock cannot be taken.
+   `PREROLL_LOCK`) or whose window leaves one word a write can change (the
+   instant rate `flags` of the two decoders' `input_segment`); it replaces the
+   clause that says the lock cannot be taken.
    The hand written route stays for a field that key refuses.
 10. A zero terminated `Record**` return that comes with a free of its own is
     hand bound. Walk to the terminator, and wrap every element with the
