@@ -107,7 +107,16 @@ internal sealed class InterfaceEmitter
             declaration,
             context,
             CallableForm.ExtensionMethod,
-            [typeName, extensionsName, SignalEmitter.SignalOwnerName, .. SurfaceBuilder.WrapperNames],
+            // Adapter and CreateAdapter are the nested view class and its
+            // factory that WriteCast emits into the extensions class.
+            [
+                typeName,
+                extensionsName,
+                SignalEmitter.SignalOwnerName,
+                "Adapter",
+                "CreateAdapter",
+                .. SurfaceBuilder.WrapperNames,
+            ],
             [],
             includeProperties: false,
             includeSignals: true);

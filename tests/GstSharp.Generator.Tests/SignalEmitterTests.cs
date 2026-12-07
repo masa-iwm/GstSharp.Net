@@ -1104,6 +1104,70 @@ public sealed class SignalEmitterTests
     }
 
     [Fact]
+    public void AnInterfaceMethodNamedAfterAMemberTheEmitterWritesIsSkippedWithADiagnostic()
+    {
+        // The extensions class of an interface holds the signal owner helper,
+        // the nested Adapter and its CreateAdapter factory, so a gir method of
+        // one of those names is reported by the generator rather than left to
+        // fail the build with a duplicate member.
+        FixtureRun run = Fixture.Run(
+            """
+                <interface name="Sizer" c:type="GstSizer" glib:type-name="GstSizer" glib:get-type="gst_sizer_get_type">
+                  <method name="adapter" c:identifier="gst_sizer_adapter">
+                    <return-value transfer-ownership="none">
+                      <type name="none" c:type="void"/>
+                    </return-value>
+                    <parameters>
+                      <instance-parameter name="sizer" transfer-ownership="none">
+                        <type name="Sizer" c:type="GstSizer*"/>
+                      </instance-parameter>
+                    </parameters>
+                  </method>
+                  <method name="create_adapter" c:identifier="gst_sizer_create_adapter">
+                    <return-value transfer-ownership="none">
+                      <type name="none" c:type="void"/>
+                    </return-value>
+                    <parameters>
+                      <instance-parameter name="sizer" transfer-ownership="none">
+                        <type name="Sizer" c:type="GstSizer*"/>
+                      </instance-parameter>
+                    </parameters>
+                  </method>
+                  <method name="signal_owner_of" c:identifier="gst_sizer_signal_owner_of">
+                    <return-value transfer-ownership="none">
+                      <type name="none" c:type="void"/>
+                    </return-value>
+                    <parameters>
+                      <instance-parameter name="sizer" transfer-ownership="none">
+                        <type name="Sizer" c:type="GstSizer*"/>
+                      </instance-parameter>
+                    </parameters>
+                  </method>
+                  <glib:signal name="resized" when="last">
+                    <return-value transfer-ownership="none">
+                      <type name="none" c:type="void"/>
+                    </return-value>
+                  </glib:signal>
+                </interface>
+            """);
+
+        string source = run.File("ISizer.cs");
+        Assert.Contains("internal sealed class Adapter : Gst.ISizer", source, StringComparison.Ordinal);
+        Assert.Contains("internal static object CreateAdapter(", source, StringComparison.Ordinal);
+        Assert.Contains("private static Gst.GObject.Object SignalOwnerOf(", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("gst_sizer_adapter", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("gst_sizer_create_adapter", source, StringComparison.Ordinal);
+        Assert.DoesNotContain("gst_sizer_signal_owner_of", source, StringComparison.Ordinal);
+        foreach (string entryPoint in new[] { "'gst_sizer_adapter'", "'gst_sizer_create_adapter'", "'gst_sizer_signal_owner_of'" })
+        {
+            Assert.Contains(
+                run.Result.Diagnostics,
+                diagnostic => diagnostic.Code == "GEN0009"
+                    && diagnostic.Message.Contains(entryPoint, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
     public void TheRenamedSignalsOfTheRealGirAreEmitted()
     {
         Assert.Contains(
